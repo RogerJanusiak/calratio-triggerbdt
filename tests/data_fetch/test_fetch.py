@@ -33,7 +33,9 @@ def test_set_logging_maps_verbosity_to_level():
 
 
 def test_fetch_applies_cli_overrides_onto_config(monkeypatch, tmp_path):
-    base_config = FetchConfig(signal=["sig1"], background=["bkg1"])
+    track_model = tmp_path / "model.json"
+    track_model.touch()
+    base_config = FetchConfig(signal=["sig1"], background=["bkg1"], track_model=track_model)
     captured = {}
 
     monkeypatch.setattr("data_fetch.config.load_config", lambda path: base_config)
