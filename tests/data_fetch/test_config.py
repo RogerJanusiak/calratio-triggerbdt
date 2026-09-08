@@ -1,0 +1,214 @@
+from pathlib import Path
+
+import pytest
+
+from data_fetch.config import (
+    FetchConfig,
+    build_fetch_plan,
+    load_config,
+    parse_dataset,
+    sanitize_for_filename,
+    validate_output_dir,
+)
+
+
+def test_datasets_returns_signal_true_then_background_false():
+    config = FetchConfig(
+        signal=["sig1"],
+        background=["bkg1"],
+    )
+
+    datasets = config.datasets()
+    assert datasets == [
+        ("sig1", True),
+        ("bkg1", False),
+    ]
+
+
+def test_num_files_for_returns_override_if_present():
+    config = FetchConfig(
+        num_files=1,
+        num_files_overrides={"sig1": 5},
+    )
+
+    assert config.num_files_for("sig1") == 5
+    assert config.num_files_for("bkg1") == 1
+
+
+def test_max_events_for_returns_override_if_present():
+    config = FetchConfig(
+        max_events=20000,
+        max_events_overrides={"sig1": 10000},
+    )
+
+    assert config.max_events_for("sig1") == 10000
+    assert config.max_events_for("bkg1") == 20000
+
+
+def test_load_config_splits_signal_and_background(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("""
+        samples:
+            signal:
+                - sig1
+            background:
+                - bkg1
+    """)
+
+    config = load_config(config_file)
+
+    assert config.signal == ["sig1"]
+    assert config.background == ["bkg1"]
+
+
+def test_load_config_reads_overrides(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("""
+        samples:
+            signal:
+                - sig1
+            background:
+                - bkg1
+        num_files_overrides:
+            sig1: 80
+            bkg1: 2
+        max_events_overrides:
+            sig1: 10000
+            bkg1: 10
+    """)
+
+    config = load_config(config_file)
+    assert config.num_files_overrides == {"sig1": 80, "bkg1": 2}
+    assert config.max_events_overrides == {"sig1": 10000, "bkg1": 10}
+
+
+def test_load_config_raises_when_file_is_empty(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("")
+
+    with pytest.raises(ValueError):
+        load_config(config_file)
+
+
+def test_validate_output_dir_raises_when_missing(tmp_path):
+    missing = tmp_path / "does_not_exist"
+
+    with pytest.raises(FileNotFoundError):
+        validate_output_dir(missing)
+
+
+def test_validate_output_dir_raises_when_not_a_directory(tmp_path):
+    not_a_dir = tmp_path / "some_file.txt"
+    not_a_dir.write_text("")
+
+    with pytest.raises(NotADirectoryError):
+        validate_output_dir(not_a_dir)
+
+
+def test_build_fetch_plan_skips_dataset_with_existing_first_chunk(tmp_path):
+    dataset = "mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME_JZ4.deriv.DAOD_LLP1"
+    stem = sanitize_for_filename(dataset)
+    (tmp_path / f"{stem}_000.parquet").write_text("")
+
+    config = FetchConfig(output_dir=tmp_path, skip_existing=True)
+    plan, n_skip = build_fetch_plan([(dataset, False)], config)
+
+    assert plan == []
+    assert n_skip == 1
+
+
+def test_build_fetch_plan_includes_dataset_with_no_existing_output(tmp_path):
+    dataset = "mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME_JZ4.deriv.DAOD_LLP1"
+
+    config = FetchConfig(output_dir=tmp_path, skip_existing=True)
+    plan, n_skip = build_fetch_plan([(dataset, False)], config)
+
+    assert n_skip == 0
+    assert len(plan) == 1
+    assert plan[0].dataset == dataset
+    assert plan[0].is_signal is False
+    assert plan[0].name == "0001_JZ4"
+
+
+def test_build_fetch_plan_ignores_existing_output_when_skip_existing_is_false(tmp_path):
+    dataset = "mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME_JZ4.deriv.DAOD_LLP1"
+    stem = sanitize_for_filename(dataset)
+    (tmp_path / f"{stem}_000.parquet").write_text("")
+
+    config = FetchConfig(output_dir=tmp_path, skip_existing=False)
+    plan, n_skip = build_fetch_plan([(dataset, False)], config)
+
+    assert n_skip == 0
+    assert len(plan) == 1
+
+
+def test_parse_dataset_parses_signal():
+    dataset = "mc23_13p6TeV:mc23_13p6TeV.537567.MGPy8EG_A14NNPDF23_NNPDF31ME_mH125_mS35_ct2630.deriv.DAOD_LLP1.e8549_s4159_r15337_p6322"
+
+    dataset_info = parse_dataset(dataset, is_signal=True)
+
+    assert dataset_info.dsid == 537567
+    assert dataset_info.is_signal is True
+    assert dataset_info.tag == "mH125_mS35_ct2630"
+    assert dataset_info.mH == 125
+    assert dataset_info.mS == 35
+    assert dataset_info.ct == 2630
+
+
+def test_parse_dataset_parses_background():
+    dataset = "mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME_JZ4.deriv.DAOD_LLP1.e8549_s4159_r15337_p6322"
+
+    dataset_info = parse_dataset(dataset, is_signal=False)
+
+    assert dataset_info.dsid == 537840
+    assert dataset_info.is_signal is False
+    assert dataset_info.tag == "JZ4"
+    assert dataset_info.mH == 0
+    assert dataset_info.mS == 0
+    assert dataset_info.ct == 0
+
+
+def test_parse_dataset_falls_back_to_unknown_tag():
+    dataset = "mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME"
+
+    dataset_info = parse_dataset(dataset, is_signal=False)
+
+    assert dataset_info.dsid == 537840
+    assert dataset_info.tag == "unknown"
+    assert dataset_info.mH == 0
+    assert dataset_info.mS == 0
+    assert dataset_info.ct == 0
+
+
+def test_build_fetch_plan_keeps_original_index_when_earlier_dataset_is_skipped(tmp_path):
+    skipped_dataset = "mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME_JZ1.deriv.DAOD_LLP1"
+    kept_dataset = "mc23_13p6TeV:mc23_13p6TeV.537841.MGPy8EG_A14NNPDF23_NNPDF31ME_JZ2.deriv.DAOD_LLP1"
+    stem = sanitize_for_filename(skipped_dataset)
+    (tmp_path / f"{stem}_000.parquet").write_text("")
+
+    config = FetchConfig(output_dir=tmp_path, skip_existing=True)
+    plan, n_skip = build_fetch_plan(
+        [(skipped_dataset, False), (kept_dataset, False)], config
+    )
+
+    assert n_skip == 1
+    assert len(plan) == 1
+    assert plan[0].dataset == kept_dataset
+    assert plan[0].index == 2
+    assert plan[0].name == "0002_JZ2"
+
+
+def test_parse_dataset_defaults_dsid_when_no_six_digit_run_number():
+    dataset = "mc23_13p6TeV:some_dataset_without_a_run_number_JZ4"
+
+    dataset_info = parse_dataset(dataset, is_signal=False)
+
+    assert dataset_info.dsid == -1
+    assert dataset_info.tag == "JZ4"
+
+
+def test_sanitize_for_filename_replaces_special_characters():
+    dataset = "mc23_13p6TeV:mc23_13p6TeV.537840.some_name"
+
+    filename = sanitize_for_filename(dataset)
+    assert filename == "mc23_13p6TeV_mc23_13p6TeV.537840.some_name"
