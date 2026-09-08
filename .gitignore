@@ -3,3 +3,4 @@ calratiobdt.egg-info
 __pycache__
 .vscode
 log.log
+fetch_check_report.pdf

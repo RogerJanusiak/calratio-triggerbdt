@@ -118,8 +118,10 @@ def compute_calratio_mask(jets, config: FetchConfig):
 def transform_to_training(
     chunk, model: xgb.Booster, config: FetchConfig, info: DatasetInfo, event_offset: int = 0
 ):
-    """Turn a raw per-event chunk into one row per jet - every jet, whether
-    or not it would pass the trigger's GEV/CalRatio cuts.
+    """Turn a raw per-event chunk into one row per jet - every jet regardless
+    of the trigger's GEV/CalRatio cuts, except that signal datasets are
+    restricted to LLP-matched jets (background only ever comes from JZ
+    datasets - see the `mask` comment below).
 
     Each row carries the jet's kinematics, its signal label, whether it
     passes the GEV cut and whether it passes the CalRatio cut (as their own
@@ -145,11 +147,13 @@ def transform_to_training(
     passes_gev = jets.pt >= config.jet_pt_min
     passes_calratio = compute_calratio_mask(jets, config)
 
+    mask = is_llp if info.is_signal else ~is_llp
+
     def per_jet(arr):
-        return ak.flatten(arr, axis=1)
+        return ak.flatten(arr[mask], axis=1)
 
     def per_event(name):
-        return ak.flatten(ak.broadcast_arrays(chunk[name], jets.pt)[0], axis=1)
+        return ak.flatten(ak.broadcast_arrays(chunk[name], jets.pt)[0][mask], axis=1)
 
     out = {
         # provenance
