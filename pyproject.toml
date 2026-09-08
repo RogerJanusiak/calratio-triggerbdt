@@ -19,6 +19,8 @@ dependencies = [
     "pyyaml",
     "rich",
     "matplotlib",
+    "jinja2",
+    "pyarrow",
 ]
 
 [project.optional-dependencies]
