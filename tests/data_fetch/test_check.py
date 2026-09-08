@@ -67,10 +67,12 @@ def make_rows(is_signal: bool) -> ak.Array:
     return transform_to_training(chunk, load_tiny_track_model(), config, info)
 
 
-def write_fixture_dataset(output_dir: Path, stem: str, rows: ak.Array, **meta_overrides) -> None:
+def write_fixture_dataset(
+    output_dir: Path, stem: str, rows: ak.Array, is_signal_dataset: bool = True, **meta_overrides
+) -> None:
     output = str(output_dir / f"{stem}.parquet")
     write_chunk([rows], output, file_index=0)
-    info = DatasetInfo(dsid=1, is_signal=True, tag=stem, mH=0, mS=0, ct=0)
+    info = DatasetInfo(dsid=1, is_signal=is_signal_dataset, tag=stem, mH=0, mS=0, ct=0)
     fields = dict(
         n_events=len(rows), n_jets=len(rows),
         sum_weight_train=1.0, sum_weight_val=2.0, sum_weight_total=3.0,
@@ -175,22 +177,33 @@ def test_derive_histogram_arrays_empty_rows_returns_empty_dict():
 # ------------------------------------------------------------------------- check CLI
 
 
+def count_pdf_pages(path: Path) -> int:
+    """Count page objects in a PDF without a PDF-parsing dependency.
+
+    "/Type /Page" also matches as a substring of "/Type /Pages" (the one
+    page-tree root object every PDF has), so subtract that count back out.
+    """
+    data = path.read_bytes()
+    return data.count(b"/Type /Page") - data.count(b"/Type /Pages")
+
+
 def test_check_writes_report_with_dataset_and_aggregate_sections(tmp_path):
     signal_rows = make_rows(is_signal=True)
     background_rows = make_rows(is_signal=False)
-    write_fixture_dataset(tmp_path, "sig_mH125_mS55_ct5320", signal_rows)
-    write_fixture_dataset(tmp_path, "bkg_JZ2", background_rows)
+    write_fixture_dataset(tmp_path, "sig_mH125_mS55_ct5320", signal_rows, is_signal_dataset=True)
+    write_fixture_dataset(tmp_path, "bkg_JZ2", background_rows, is_signal_dataset=False)
 
-    report_path = tmp_path / "report.html"
+    report_path = tmp_path / "report.pdf"
     result = runner.invoke(app, [str(tmp_path), "--report", str(report_path)])
 
     assert result.exit_code == 0, result.output
     assert report_path.exists()
+    assert report_path.read_bytes().startswith(b"%PDF")
 
-    html = report_path.read_text()
-    assert "All datasets (2)" in html
-    assert "sig_mH125_mS55_ct5320" in html
-    assert "bkg_JZ2" in html
+    # 1 title page + 8 pooled signal-vs-background fields + 4 background-pt
+    # axis-scale variants + 1 "All datasets" table + 2 datasets * (1 table
+    # page + 8 histogram fields) = 1 + 8 + 4 + 1 + 2 * 9 = 32.
+    assert count_pdf_pages(report_path) == 32
 
 
 def test_check_exits_nonzero_when_no_datasets_found(tmp_path):
