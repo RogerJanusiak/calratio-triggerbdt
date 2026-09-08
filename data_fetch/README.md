@@ -1,3 +1,14 @@
 # data_fetch
 
-This package is designed so that users are able to fetch all the values needed for training and put them into parquet files. This uses a list of samples in order to do this.
+Fetches signal/background datasets from ServiceX, scores tracks with the track-pileup model, applies jet/track selection, labels signal jets, and writes one parquet (plus a metadata sidecar) per dataset - driven by a YAML config listing the samples to fetch.
+
+## Modules
+
+- `config.py` - `FetchConfig`/`DatasetInfo` dataclasses, YAML config loading, and dataset planning (`build_fetch_plan`, skipping datasets already fetched)
+- `query.py` - builds the ServiceX query and submits it (`build_query`, `build_sample`, `deliver_all`)
+- `driver.py` - reads ServiceX's delivered files and drives one dataset's fetch end to end (`iter_chunks`, `run_fetch`), writing chunked parquet + the `_n_events.json` sidecar
+- `processing.py` - turns one raw chunk into training rows: jet/track kinematics, nearby-track matching, signal labeling, the GEV/CalRatio cuts (kept as `passes_gev`/`passes_calratio` columns rather than dropping jets)
+- `fetch.py` - the `fetch` CLI command, tying the above together
+- `check.py` - the `fetch-check` CLI command, which validates and summarizes `fetch`'s output into an HTML report
+
+See the repo-level [README](../README.md) for install/usage instructions.
