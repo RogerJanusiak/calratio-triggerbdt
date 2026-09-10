@@ -4,6 +4,8 @@ from typing import Optional
 
 import typer
 
+from fetch.config import DEFAULT_OUTPUT_DIR
+
 app = typer.Typer()
 
 
@@ -21,8 +23,9 @@ def set_logging(verbosity: int) -> None:
 @app.command()
 def train(
     input_dir: Path = typer.Argument(
-        ..., exists=True, file_okay=False, dir_okay=True,
-        help="Directory of fetch's output (all *.parquet files are used)",
+        DEFAULT_OUTPUT_DIR, exists=True, file_okay=False, dir_okay=True,
+        help="Directory of fetch's output (all *.parquet files are used, "
+        "defaults to the fetch default output dir)",
     ),
     output: Path = typer.Option(
         Path("veto_bdt_xgb.json"),

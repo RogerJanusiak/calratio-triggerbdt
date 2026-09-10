@@ -58,8 +58,10 @@ Defaults to the fetch default output directory; pass a path to target a differen
 Trains an XGBoost model to replace the fixed-dR track veto with a jet-level BDT, from `rjbdt fetch`'s parquet output. See [train/README.md](train/README.md) for full details (features, weighting, train/val split).
 
 ```bash
-rjbdt train /path/to/output_dir -o veto_bdt_xgb.json
+rjbdt train -o veto_bdt_xgb.json
 ```
+
+Defaults to the fetch default output directory; pass a path to target a different one.
 
 ## Testing
 
@@ -68,3 +70,22 @@ pytest
 ```
 
 Runs automatically in GitLab CI (`.gitlab-ci.yml`) on every push and merge request.
+
+Most tests are self-contained (mocked ServiceX, synthetic awkward arrays).
+One test, `tests/fetch/test_servicex_parquet_integration.py`, is a real
+integration test: it submits a live ServiceX query for one small background
+dataset (JZ0, 1 file), then checks that `rjbdt fetch`'s own pipeline writes a
+parquet whose jet-level distributions match the raw ServiceX output -
+comparing both element-by-element and via a histogram/KS-test comparison
+(plots written to `test-output/servicex_vs_parquet/`, published as a CI
+artifact). It needs ServiceX credentials to run:
+
+- **Locally**: picks up whatever `.servicex`/`servicex.yaml` `rjbdt fetch`
+  already uses (found by walking up from the current directory).
+- **In CI**: set a `SERVICEX_TOKEN` CI/CD variable (masked) in the GitLab
+  project's settings; `SERVICEX_ENDPOINT` optionally overrides the default
+  (`https://servicex.af.uchicago.edu`). `.gitlab-ci.yml`'s `before_script`
+  writes these into a `servicex.yaml` for the job.
+
+If no credentials are found (either locally or in CI), the test skips itself
+rather than failing.

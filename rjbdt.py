@@ -3,7 +3,7 @@ Unified CLI entry point for this repo's tools.
 
     rjbdt train ...        - train the veto BDT (see train/train.py)
     rjbdt fetch ...         - fetch BDT training parquet (see fetch/fetch.py)
-    rjbdt fetch check ...   - validate fetch output and write a PDF report (see fetch/check.py)
+    rjbdt fetch check ...   - validate fetch output and write an HTML report (see fetch/check.py)
     rjbdt fetch clear ...   - delete fetch's output files (see fetch/clear.py)
 """
 

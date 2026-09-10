@@ -24,10 +24,10 @@ rjbdt train <INPUT_DIR> [OPTIONS]
 Example:
 
 ```bash
-rjbdt train /path/to/fetch/output -o veto_bdt_xgb.json
+rjbdt train -o veto_bdt_xgb.json
 ```
 
-Save diagnostic plots alongside the model:
+Save diagnostic plots alongside the model, from a different input directory:
 
 ```bash
 rjbdt train /path/to/fetch/output -o veto_bdt_xgb.json --plot-dir plots/
@@ -37,7 +37,7 @@ rjbdt train /path/to/fetch/output -o veto_bdt_xgb.json --plot-dir plots/
 
 | Option | Short | Default | Description |
 |---|---|---|---|
-| `INPUT_DIR` (argument) | | required | Directory of `fetch`'s `rjbdt fetch` output - every `*.parquet` file in it is used. |
+| `INPUT_DIR` (argument) | | fetch default output dir | Directory of `fetch`'s `rjbdt fetch` output - every `*.parquet` file in it is used. |
 | `--output` | `-o` | `veto_bdt_xgb.json` | Path to save the trained model (XGBoost JSON format). |
 | `--plot-dir` | | none | If set, save the metric curve and score-distribution plots to this directory. |
 | `--gev-cut` | | off | Restrict training to jets passing the trigger's GEV cut (`passes_gev`). |

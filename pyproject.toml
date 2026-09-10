@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "scipy"]
 
 [project.scripts]
 rjbdt = "rjbdt:app"
@@ -35,3 +35,6 @@ py-modules = ["rjbdt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "servicex: hits the live ServiceX service - needs credentials, see README",
+]

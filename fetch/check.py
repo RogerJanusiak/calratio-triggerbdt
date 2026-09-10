@@ -4,14 +4,17 @@ Check for CalRatio BDT training data.
 Scans the parquet files a `rjbdt fetch` run produced in a directory,
 summarizes each dataset (event/jet counts, signal/background split,
 GEV/CalRatio pass counts, and sanity-check warnings), and writes a single
-PDF report with signal/background histograms - one page per dataset, plus
-one aggregate section across every dataset found.
+self-contained HTML report: a dropdown picks a sample (or the pooled "All
+datasets" view) and shows that sample's summary table and histograms.
 
 Usage:
     rjbdt fetch check
-    rjbdt fetch check /path/to/output_dir --report my_report.pdf
+    rjbdt fetch check /path/to/output_dir --report my_report.html
 """
 
+import base64
+import html
+import io
 import json
 import re
 from dataclasses import dataclass, field
@@ -21,6 +24,14 @@ import awkward as ak
 import numpy as np
 import typer
 from rich.console import Console
+from rich.progress import (
+    BarColumn,
+    MofNCompleteColumn,
+    Progress,
+    SpinnerColumn,
+    TextColumn,
+    TimeElapsedColumn,
+)
 
 from .config import DEFAULT_OUTPUT_DIR
 
@@ -28,11 +39,44 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402 - backend must be set before this import
-from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
 app = typer.Typer()
 console = Console()
+
+
+def _make_progress() -> Progress:
+    """The same spinner + bar + count + elapsed-time layout used by `rjbdt fetch`'s
+    own per-dataset progress bar, for a consistent look across both commands."""
+    return Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TimeElapsedColumn(),
+        console=console,
+    )
+
+# The report page is dark (see HTML_STYLE - the palette is lifted from
+# tryservicex.org), so the figures have to be dark too: matplotlib's default
+# white canvas would punch a glaring white hole in every panel.
+plt.rcParams.update(
+    {
+        "figure.facecolor": "#26292d",
+        "axes.facecolor": "#1b1e21",
+        "savefig.facecolor": "#26292d",
+        "text.color": "#edeff1",
+        "axes.labelcolor": "#c6ced6",
+        "axes.edgecolor": "#4a5259",
+        "axes.titlecolor": "#edeff1",
+        "xtick.color": "#c6ced6",
+        "ytick.color": "#c6ced6",
+        "grid.color": "#3a3f45",
+        "legend.facecolor": "#26292d",
+        "legend.edgecolor": "#4a5259",
+        "legend.labelcolor": "#edeff1",
+    }
+)
 
 CHUNK_RE = re.compile(r"^(.*)_\d{3}\.parquet$")
 
@@ -145,7 +189,7 @@ def derive_histogram_arrays(rows: ak.Array) -> dict[str, np.ndarray]:
 
 
 def build_histogram_figure(
-    field_name: str, series: list[tuple[str, np.ndarray, np.ndarray, str]]
+    field_name: str, series: list[tuple[str, np.ndarray, np.ndarray, str]], y_log: bool = False
 ) -> Figure:
     """One field's mcEventWeight-weighted, density-normalized histogram, with
     one or more overlaid series as (label, values, weights, color).
@@ -156,11 +200,27 @@ def build_histogram_figure(
             if len(values) == 0:
                 continue
             ax.hist(values, bins=40, weights=weights, density=True, alpha=0.6, label=label, color=color)
+    if y_log:
+        ax.set_yscale("log")
     ax.set_xlabel(field_name)
     ax.set_ylabel("weighted density")
     ax.legend(fontsize=8)
     fig.tight_layout()
     return fig
+
+
+def _add_histogram_figures(
+    figures: dict[str, Figure], field_name: str, series: list[tuple[str, np.ndarray, np.ndarray, str]]
+) -> None:
+    """Adds one histogram figure for field_name, plus a log-y variant too for
+    jet_pt specifically - the weighted spectrum falls steeply enough that a
+    linear y-axis alone hides the tail (same reasoning as the background
+    jet_pt figures below), so both are kept rather than replacing one with
+    the other.
+    """
+    figures[field_name] = build_histogram_figure(field_name, series)
+    if field_name == "jet_pt":
+        figures[f"{field_name} (log y)"] = build_histogram_figure(field_name, series, y_log=True)
 
 
 def per_dsid_normalized_weight(rows: ak.Array) -> np.ndarray:
@@ -192,9 +252,11 @@ LINEAR_X_MAX_PT = 200.0  # linear-x variants zoom into this range - see docstrin
 
 
 def build_background_pt_figure(
-    pt: np.ndarray, weight: np.ndarray, x_log: bool, y_log: bool, n_bins: int
+    pt_by_tag: dict[str, tuple[np.ndarray, np.ndarray]], x_log: bool, y_log: bool, n_bins: int
 ) -> Figure:
-    """One axis-scale variant of the background jet_pt histogram figure.
+    """One axis-scale variant of the background jet_pt histogram figure,
+    stacked by JZ tag so each slice's contribution to the pooled spectrum is
+    visible rather than just the combined total.
 
     The linear-x variants are zoomed to [0, LINEAR_X_MAX_PT] - a linear axis
     spanning the full pooled range (up to a few TeV) squeezes every JZ slice
@@ -204,13 +266,27 @@ def build_background_pt_figure(
     limits, so the bin width - and thus the resolution you actually see -
     matches the zoomed range instead of being set by the full-range span.
     """
+    all_pt = np.concatenate([pt for pt, _weight in pt_by_tag.values()])
     if x_log:
-        bins = np.logspace(np.log10(pt.min()), np.log10(pt.max()), n_bins)
+        bins = np.logspace(np.log10(all_pt.min()), np.log10(all_pt.max()), n_bins)
     else:
         bins = np.linspace(0.0, LINEAR_X_MAX_PT, n_bins)
 
+    tags = sorted(pt_by_tag)  # JZ0, JZ1, ... - alphabetical matches numeric here
+    cmap = plt.get_cmap("viridis")
+    colors = [cmap(i / max(len(tags) - 1, 1)) for i in range(len(tags))]
+
     fig, ax = plt.subplots(figsize=(9, 5.5))
-    ax.hist(pt, bins=bins, weights=weight, histtype="step", color="#4C72B0", linewidth=1.4)
+    ax.hist(
+        [pt_by_tag[tag][0] for tag in tags],
+        bins=bins,
+        weights=[pt_by_tag[tag][1] for tag in tags],
+        stacked=True,
+        histtype="bar",
+        color=colors,
+        label=tags,
+        linewidth=0,
+    )
     if x_log:
         ax.set_xscale("log")
     else:
@@ -220,29 +296,44 @@ def build_background_pt_figure(
     ax.set_xlabel("jet_pt [GeV]")
     ax.set_ylabel(r"$\Sigma$ mcEventWeight / bin")
     ax.set_title(f"x {'log' if x_log else 'linear'}, y {'log' if y_log else 'linear'}")
+    ax.legend(fontsize=7, ncol=3)
     fig.tight_layout()
     return fig
 
 
-def _filtered_background_pt(rows: ak.Array) -> tuple[np.ndarray, np.ndarray] | tuple[None, None]:
-    """This dataset's background jet_pt/mcEventWeight, finite and pt>0 only."""
+def _filtered_background_pt_by_tag(rows: ak.Array) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Background jet_pt/mcEventWeight, finite and pt>0 only, grouped by JZ
+    tag - so the stacked background jet_pt figure can show each slice's
+    contribution rather than just the pooled total."""
     if len(rows) == 0:
-        return None, None
+        return {}
 
     signal_mask = ak.to_numpy(rows["signal"]).astype(bool)
-    pt = ak.to_numpy(rows["jet_pt"])[~signal_mask]
-    weight = ak.to_numpy(rows["mcEventWeight"])[~signal_mask]
+    bg = rows[~signal_mask]
+    if len(bg) == 0:
+        return {}
+
+    pt = ak.to_numpy(bg["jet_pt"])
+    weight = ak.to_numpy(bg["mcEventWeight"])
+    tag = ak.to_numpy(bg["tag"])
     finite = np.isfinite(pt) & (pt > 0) & np.isfinite(weight)
-    pt = pt[finite]
-    weight = weight[finite]
-    return (pt, weight) if len(pt) > 0 else (None, None)
+    pt, weight, tag = pt[finite], weight[finite], tag[finite]
+    if len(pt) == 0:
+        return {}
+
+    return {
+        one_tag: (pt[tag == one_tag], weight[tag == one_tag])
+        for one_tag in sorted(set(tag.tolist()))
+    }
 
 
 def render_background_pt_figures(rows: ak.Array, n_bins: int = 150) -> dict[str, Figure]:
     """
-    mcEventWeight-weighted figures of background jet_pt, pooled across every
-    JZ dataset, in all 4 combinations of linear/log x and y - so the
-    axis-scale tradeoff can be judged directly instead of picking one:
+    mcEventWeight-weighted figures of background jet_pt, stacked by JZ
+    dataset, in all 4 combinations of linear/log x and y - so the axis-scale
+    tradeoff can be judged directly instead of picking one - plus two more
+    log-x/log-y variants with progressively more of the low-pt-hat slices
+    excluded (see the comment below).
 
     - log x matters because JZ pt-hat thresholds are roughly geometrically
       spaced and the pooled range spans a couple of decades - linear x gives
@@ -255,21 +346,39 @@ def render_background_pt_figures(rows: ak.Array, n_bins: int = 150) -> dict[str,
     convention used elsewhere in this project - raw mcEventWeight, no
     xsec/lumi normalization layer), NOT smoothed by this code. JZ slices
     still aren't cross-section-weighted relative to each other (that's the
-    follow-up work this plot exists to check), so the spectrum may still be
-    jagged at slice boundaries - if the xsec weighting is done correctly,
-    the pooled spectrum should come out smooth on its own. Artificially
+    follow-up work this plot exists to check), so the stacked spectrum may
+    still be jagged at slice boundaries - if the xsec weighting is done
+    correctly, the total (the stack's outer envelope) should come out smooth
+    on its own even though the individual slices aren't. Artificially
     smoothing the plot here would hide that check.
     """
-    pt, weight = _filtered_background_pt(rows)
-    if pt is None:
+    pt_by_tag = _filtered_background_pt_by_tag(rows)
+    if not pt_by_tag:
         return {}
 
-    return {
+    figures = {
         f"x_{'log' if x_log else 'linear'}_y_{'log' if y_log else 'linear'}":
-            build_background_pt_figure(pt, weight, x_log, y_log, n_bins)
+            build_background_pt_figure(pt_by_tag, x_log, y_log, n_bins)
         for x_log in (False, True)
         for y_log in (False, True)
     }
+
+    # The lowest pt-hat slices carry by far the most weight (highest cross
+    # section), which on a log-log plot can visually swamp the higher
+    # slices even though they're already individually visible in the stack -
+    # these variants progressively drop them so the remaining slices' own
+    # shape is easier to read: JZ0 alone first, then JZ0-2 together.
+    for key, excluded_tags in (
+        ("x_log_y_log_excl_JZ0", {"JZ0"}),
+        ("x_log_y_log_excl_JZ0_JZ1_JZ2", {"JZ0", "JZ1", "JZ2"}),
+    ):
+        pt_by_tag_excl = {tag: v for tag, v in pt_by_tag.items() if tag not in excluded_tags}
+        if pt_by_tag_excl:
+            figures[key] = build_background_pt_figure(
+                pt_by_tag_excl, x_log=True, y_log=True, n_bins=n_bins
+            )
+
+    return figures
 
 
 def render_dataset_figures(rows: ak.Array, label: str, color: str) -> dict[str, Figure]:
@@ -278,10 +387,10 @@ def render_dataset_figures(rows: ak.Array, label: str, color: str) -> dict[str, 
         return {}
     arrays = derive_histogram_arrays(rows)
     weight = ak.to_numpy(rows["mcEventWeight"])
-    return {
-        field_name: build_histogram_figure(field_name, [(label, values, weight, color)])
-        for field_name, values in arrays.items()
-    }
+    figures: dict[str, Figure] = {}
+    for field_name, values in arrays.items():
+        _add_histogram_figures(figures, field_name, [(label, values, weight, color)])
+    return figures
 
 
 def render_dataset_vs_background_figures(
@@ -307,12 +416,12 @@ def render_dataset_vs_background_figures(
         ak.to_numpy(background_rows["mcEventWeight"]) if len(background_rows) > 0 else np.array([])
     )
 
-    figures = {}
+    figures: dict[str, Figure] = {}
     for field_name, values in arrays.items():
         series = [(label, values, weight, "#DD8452")]
         if field_name in background_arrays:
             series.append(("background (all JZ)", background_arrays[field_name], background_weight, "#4C72B0"))
-        figures[field_name] = build_histogram_figure(field_name, series)
+        _add_histogram_figures(figures, field_name, series)
     return figures
 
 
@@ -343,23 +452,23 @@ def render_signal_vs_background_figures(aggregate_rows: ak.Array) -> dict[str, F
     signal_arrays = derive_histogram_arrays(signal_rows)
     background_arrays = derive_histogram_arrays(background_rows)
 
-    figures = {}
+    figures: dict[str, Figure] = {}
     for field_name in HISTOGRAM_FIELDS:
         series = []
         if field_name in signal_arrays:
             series.append(("signal (all benchmarks)", signal_arrays[field_name], signal_weight, "#DD8452"))
         if field_name in background_arrays:
             series.append(("background (all JZ)", background_arrays[field_name], background_weight, "#4C72B0"))
-        figures[field_name] = build_histogram_figure(field_name, series)
+        _add_histogram_figures(figures, field_name, series)
     return figures
 
 
 def _summary_table_rows(summary: DatasetSummary) -> list[tuple[str, str]]:
-    """The (label, value) pairs for the PDF table page.
+    """The (label, value) pairs for a sample's summary table.
 
-    Warnings are deliberately not included here - the PDF table page renders
-    them as their own separate, colored text block below the table rather
-    than just another row.
+    Warnings are deliberately not included here - the report renders them as
+    their own separate, colored block below the table rather than just
+    another row.
     """
     return [
         ("Events", f"{summary.n_events:,}"),
@@ -373,44 +482,219 @@ def _summary_table_rows(summary: DatasetSummary) -> list[tuple[str, str]]:
     ]
 
 
-def _add_pdf_table_page(pdf: PdfPages, title: str, summary: DatasetSummary) -> None:
-    """One PDF page: a dataset's title + its summary table, as a matplotlib table."""
-    fig, ax = plt.subplots(figsize=(8.5, 5.5))
-    ax.axis("off")
-    ax.set_title(title, fontsize=14, loc="left")
-    table = ax.table(
-        cellText=[[key, value] for key, value in _summary_table_rows(summary)],
-        cellLoc="left",
-        colWidths=[0.4, 0.6],
-        loc="upper center",
-        edges="horizontal",
-    )
-    table.auto_set_font_size(False)
-    table.set_fontsize(10)
-    table.scale(1, 1.8)
-    if summary.warnings:
-        warning_text = "\n".join(f"⚠ {w}" for w in summary.warnings)
-        fig.text(0.08, 0.15, warning_text, color="#8a6d00", fontsize=9, va="top")
-    fig.tight_layout()
-    pdf.savefig(fig)
+def figure_to_data_uri(fig: Figure, dpi: int = 100) -> str:
+    """Render one figure to a base64 PNG data URI, and close it.
+
+    Inlining every plot as a data URI is what keeps the report a single
+    self-contained file - it can be copied or emailed on its own, with no
+    sidecar image directory to keep alongside it.
+    """
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight")
     plt.close(fig)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def render_pdf_report(
+def _summary_table_html(summary: DatasetSummary) -> str:
+    """A sample's summary table, plus its warnings block if it has any."""
+    rows = "\n".join(
+        f"      <tr><td>{html.escape(key)}</td><td>{html.escape(value)}</td></tr>"
+        for key, value in _summary_table_rows(summary)
+    )
+    table = f"    <table>\n{rows}\n    </table>"
+    if not summary.warnings:
+        return table
+    warnings = "<br>".join(f"⚠ {html.escape(w)}" for w in summary.warnings)
+    return f'{table}\n    <div class="warnings">{warnings}</div>'
+
+
+def _plots_html(figures: dict[str, Figure]) -> str:
+    """A sample's figures as an inline grid, one captioned image per figure."""
+    if not figures:
+        return '  <div class="card"><p class="empty">No plots for this sample.</p></div>'
+    cells = "\n".join(
+        f'      <figure><img src="{figure_to_data_uri(fig)}" alt="{html.escape(name)}">'
+        f"<figcaption>{html.escape(name)}</figcaption></figure>"
+        for name, fig in figures.items()
+    )
+    return f'  <div class="card">\n    <div class="plots">\n{cells}\n    </div>\n  </div>'
+
+
+def _panel_html(
+    key: str, title: str, summary: DatasetSummary, figures: dict[str, Figure], kind: str = ""
+) -> str:
+    """One dropdown-selectable panel: a sample's heading, table and plots."""
+    badge = (
+        f'<span class="badge badge--{kind}">{html.escape(kind)}</span>' if kind else ""
+    )
+    return (
+        f'<section class="panel" id="panel-{html.escape(key)}">\n'
+        f'  <div class="card">\n'
+        f"    <h2>{html.escape(title)}{badge}</h2>\n"
+        f"{_summary_table_html(summary)}\n"
+        f"  </div>\n"
+        f"{_plots_html(figures)}\n"
+        f"</section>"
+    )
+
+
+HTML_STYLE = """
+  :root {
+    color-scheme: dark;
+    --brand: #2468ae;
+    --bg: #212529;
+    --surface: #26292d;
+    --surface-alt: #1b1e21;
+    --raised: #292d32;
+    --text: #edeff1;
+    --muted: #c6ced6;
+    --line: rgba(255, 255, 255, 0.09);
+    --radius: 6px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial,
+                 sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  .navbar {
+    background: var(--brand);
+    color: #fff;
+    padding: 0.85rem 1.5rem;
+    font-weight: 600;
+    font-size: 1.05rem;
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+  }
+  .navbar .sub { font-weight: 400; font-size: 0.85rem; opacity: 0.85; }
+  .hero {
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    padding: 2rem 1.5rem;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 1.9rem; font-weight: 600; margin: 0 0 0.4rem; }
+  h2 { font-size: 1.2rem; font-weight: 600; margin: 0 0 1rem; }
+  .meta {
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+                 "Liberation Mono", monospace;
+    word-break: break-all;
+  }
+  .picker { padding: 1.5rem 1.5rem 0; }
+  .picker label { color: var(--muted); font-size: 0.9rem; margin-right: 0.5rem; }
+  select {
+    background: var(--surface-alt);
+    color: var(--text);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: var(--radius);
+    padding: 0.5rem 0.7rem;
+    font-size: 0.95rem;
+    max-width: 100%;
+    min-width: 22rem;
+  }
+  select:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+  main { padding: 1.5rem; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1.25rem;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    margin-left: 0.6rem;
+    vertical-align: middle;
+  }
+  .badge--signal { background: rgba(221, 132, 82, 0.18); color: #dd8452; }
+  .badge--background { background: rgba(76, 114, 176, 0.22); color: #7ea6dd; }
+  table { border-collapse: collapse; width: 100%; max-width: 30rem; }
+  td { padding: 0.4rem 0; border-bottom: 1px solid var(--line); font-size: 0.9rem; }
+  td:first-child { color: var(--muted); }
+  td:last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+                 "Liberation Mono", monospace;
+  }
+  .warnings {
+    margin-top: 1rem;
+    padding: 0.75rem 1rem;
+    background: rgba(240, 173, 78, 0.1);
+    border-left: 3px solid #f0ad4e;
+    border-radius: 0 var(--radius) var(--radius) 0;
+    color: #f0ad4e;
+    font-size: 0.88rem;
+  }
+  .empty { color: var(--muted); font-style: italic; }
+  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+           gap: 1rem; }
+  figure {
+    margin: 0;
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  figure img { display: block; width: 100%; }
+  figcaption {
+    font-size: 0.78rem;
+    color: var(--muted);
+    padding: 0.5rem 0.75rem;
+    border-top: 1px solid var(--line);
+    background: var(--raised);
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+                 "Liberation Mono", monospace;
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+"""
+
+HTML_SCRIPT = """
+  const select = document.getElementById("sample-select");
+  function show(key) {
+    document.querySelectorAll(".panel").forEach(function (panel) {
+      panel.classList.toggle("active", panel.id === "panel-" + key);
+    });
+  }
+  select.addEventListener("change", function () { show(select.value); });
+  show(select.value);
+"""
+
+
+def render_html_report(
     aggregate_summary: DatasetSummary,
     aggregate_rows: ak.Array,
     dataset_summaries: list[DatasetSummary],
     dataset_rows: list[ak.Array],
     output_dir: Path,
-    pdf_path: Path,
+    html_path: Path,
 ) -> None:
-    """Build the PDF report: a title page, the pooled signal-vs-background
-    overview, the background-pt spectrum pages, then one table page + one
-    histogram page per dataset (aggregate first; signal-dataset pages are
-    overlaid against the total pooled background, since a signal dataset no
-    longer carries any background jets of its own - see
-    render_dataset_vs_background_figures). PdfPages has no layout engine, so
-    each matplotlib figure it's handed becomes exactly one page.
+    """Build the self-contained HTML report.
+
+    One panel per sample, all inlined in a single file, with a dropdown
+    switching between them: "All datasets" holds the pooled
+    signal-vs-background overview plus the background-pt spectrum variants,
+    and each dataset gets its own panel (signal datasets are overlaid
+    against the total pooled background, since a signal dataset no longer
+    carries any background jets of its own - see
+    render_dataset_vs_background_figures).
+
+    Panels are keyed by index rather than by label, since labels come from
+    dataset metadata and aren't guaranteed to be unique or safe as HTML ids.
     """
     is_signal_mask = (
         ak.to_numpy(aggregate_rows["signal"]).astype(bool)
@@ -419,35 +703,77 @@ def render_pdf_report(
     )
     background_rows = aggregate_rows[~is_signal_mask] if len(aggregate_rows) > 0 else aggregate_rows
 
-    with PdfPages(pdf_path) as pdf:
-        title_fig = plt.figure(figsize=(8.5, 5.5))
-        title_fig.text(0.5, 0.6, "Fetch check report", ha="center", fontsize=22)
-        title_fig.text(0.5, 0.5, str(output_dir), ha="center", fontsize=10, color="#666")
-        title_fig.text(
-            0.5, 0.43, f"{len(dataset_summaries)} datasets", ha="center", fontsize=10, color="#666"
-        )
-        pdf.savefig(title_fig)
-        plt.close(title_fig)
+    options = ['    <option value="all">All datasets</option>']
+    panels: list[str] = []
 
-        for fig in render_signal_vs_background_figures(aggregate_rows).values():
-            pdf.savefig(fig)
-            plt.close(fig)
+    with _make_progress() as progress:
+        task = progress.add_task("Building report", total=1 + len(dataset_summaries))
 
-        for fig in render_background_pt_figures(aggregate_rows).values():
-            pdf.savefig(fig)
-            plt.close(fig)
+        progress.update(task, description="All datasets")
+        aggregate_figures = {
+            **render_signal_vs_background_figures(aggregate_rows),
+            **{
+                f"background jet_pt ({name.replace('_', ' ')})": fig
+                for name, fig in render_background_pt_figures(aggregate_rows).items()
+            },
+        }
+        panels.append(_panel_html("all", "All datasets", aggregate_summary, aggregate_figures))
+        progress.advance(task)
 
-        _add_pdf_table_page(pdf, "All datasets", aggregate_summary)
-
-        for summary, rows in zip(dataset_summaries, dataset_rows):
-            _add_pdf_table_page(pdf, summary.label, summary)
+        for i, (summary, rows) in enumerate(zip(dataset_summaries, dataset_rows)):
+            progress.update(task, description=summary.label)
             if summary.is_signal:
                 figures = render_dataset_vs_background_figures(rows, summary.label, background_rows)
             else:
                 figures = render_dataset_figures(rows, summary.label, "#4C72B0")
-            for fig in figures.values():
-                pdf.savefig(fig)
-                plt.close(fig)
+            key = f"ds-{i}"
+            kind = "signal" if summary.is_signal else "background"
+            options.append(
+                f'    <option value="{key}">{html.escape(summary.label)} ({kind})</option>'
+            )
+            panels.append(_panel_html(key, summary.label, summary, figures, kind))
+            progress.advance(task)
+
+    n_warnings = sum(len(s.warnings) for s in dataset_summaries)
+    warning_note = (
+        f"{n_warnings} warning(s) across all datasets" if n_warnings else "No issues found"
+    )
+
+    document = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fetch check report</title>
+<style>{HTML_STYLE}</style>
+</head>
+<body>
+<div class="navbar">CalRatio BDT <span class="sub">fetch check</span></div>
+<div class="hero">
+  <div class="wrap">
+    <h1>Fetch check report</h1>
+    <div class="meta">{html.escape(str(output_dir))}</div>
+    <div class="meta">{len(dataset_summaries)} datasets &middot; {warning_note}</div>
+  </div>
+</div>
+<div class="picker">
+  <div class="wrap">
+    <label for="sample-select">Sample</label>
+    <select id="sample-select">
+{chr(10).join(options)}
+    </select>
+  </div>
+</div>
+<main>
+  <div class="wrap">
+{chr(10).join(panels)}
+  </div>
+</main>
+<script>{HTML_SCRIPT}</script>
+</body>
+</html>
+"""
+    html_path.write_text(document, encoding="utf-8")
 
 
 @app.command()
@@ -460,13 +786,13 @@ def check(
         "the fetch default output dir)",
     ),
     report: Path = typer.Option(
-        Path("fetch_check_report.pdf"),
+        Path("fetch_check_report.html"),
         "--report",
         "-r",
-        help="Where to write the PDF report",
+        help="Where to write the HTML report",
     ),
 ):
-    """Validate fetch's output parquet files and write a PDF report."""
+    """Validate fetch's output parquet files and write an HTML report."""
     console.print()
     console.print("Welcome to CalRatio BDT Fetch Check!", style="bold cyan", justify="center")
     console.print()
@@ -481,13 +807,12 @@ def check(
     dataset_summaries: list[DatasetSummary] = []
     dataset_rows: list[ak.Array] = []
 
-    with console.status("Reading and summarizing datasets...", spinner="dots"):
-        for stem in stems:
-            rows, meta = load_dataset(output_dir, stem)
-            label = meta.get("tag", stem)
-            summary = summarize_dataset(label, rows, meta)
-            dataset_summaries.append(summary)
-            dataset_rows.append(rows)
+    for stem in stems:
+        rows, meta = load_dataset(output_dir, stem)
+        label = meta.get("tag", stem)
+        summary = summarize_dataset(label, rows, meta)
+        dataset_summaries.append(summary)
+        dataset_rows.append(rows)
 
     non_empty_rows = [rows for rows in dataset_rows if len(rows) > 0]
     aggregate_rows = ak.concatenate(non_empty_rows) if non_empty_rows else ak.Array([])
@@ -504,7 +829,7 @@ def check(
     else:
         console.print("[green]✓[/green] No issues found")
 
-    render_pdf_report(
+    render_html_report(
         aggregate_summary, aggregate_rows, dataset_summaries, dataset_rows, output_dir, report
     )
     console.print(f"[green]✓[/green] Report written to {report.resolve()}")
