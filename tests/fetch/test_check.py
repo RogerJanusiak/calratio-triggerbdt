@@ -5,16 +5,16 @@ import awkward as ak
 import xgboost as xgb
 from typer.testing import CliRunner
 
-from data_fetch.check import (
+from fetch.check import (
     app,
     derive_histogram_arrays,
     discover_dataset_stems,
     load_dataset,
     summarize_dataset,
 )
-from data_fetch.config import DatasetInfo, FetchConfig
-from data_fetch.driver import write_chunk, write_fetch_metadata
-from data_fetch.processing import transform_to_training
+from fetch.config import DatasetInfo, FetchConfig
+from fetch.driver import write_chunk, write_fetch_metadata
+from fetch.processing import transform_to_training
 
 TINY_TRACK_MODEL_PATH = Path(__file__).parent / "fixtures" / "tiny_track_model.json"
 
@@ -75,7 +75,7 @@ def write_fixture_dataset(
     info = DatasetInfo(dsid=1, is_signal=is_signal_dataset, tag=stem, mH=0, mS=0, ct=0)
     fields = dict(
         n_events=len(rows), n_jets=len(rows),
-        sum_weight_train=1.0, sum_weight_val=2.0, sum_weight_total=3.0,
+        sum_weight_total=3.0,
     )
     fields.update(meta_overrides)
     write_fetch_metadata(output, dataset=stem, info=info, **fields)
@@ -125,7 +125,7 @@ def test_load_dataset_missing_dataset_returns_empty(tmp_path):
 
 def test_summarize_dataset_counts_signal_background_and_cuts():
     rows = make_rows(is_signal=True)  # all 3 jets are signal-labeled; jet1 fails GEV
-    meta = {"n_events": 2, "n_jets": len(rows), "sum_weight_train": 1.0}
+    meta = {"n_events": 2, "n_jets": len(rows), "sum_weight_total": 1.0}
 
     summary = summarize_dataset("sigA", rows, meta)
 

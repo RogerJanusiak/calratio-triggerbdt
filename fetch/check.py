@@ -1,15 +1,15 @@
 """
 Check for CalRatio BDT training data.
 
-Scans the parquet files a `fetch` run produced in a directory, summarizes
-each dataset (event/jet counts, signal/background split, GEV/CalRatio pass
-counts, and sanity-check warnings), and writes a single PDF report with
-signal/background histograms - one page per dataset, plus one aggregate
-section across every dataset found.
+Scans the parquet files a `rjbdt fetch` run produced in a directory,
+summarizes each dataset (event/jet counts, signal/background split,
+GEV/CalRatio pass counts, and sanity-check warnings), and writes a single
+PDF report with signal/background histograms - one page per dataset, plus
+one aggregate section across every dataset found.
 
 Usage:
-    fetch-check /path/to/output_dir
-    fetch-check /path/to/output_dir --report my_report.pdf
+    rjbdt fetch check
+    rjbdt fetch check /path/to/output_dir --report my_report.pdf
 """
 
 import json
@@ -21,6 +21,8 @@ import awkward as ak
 import numpy as np
 import typer
 from rich.console import Console
+
+from .config import DEFAULT_OUTPUT_DIR
 
 import matplotlib
 
@@ -79,8 +81,6 @@ class DatasetSummary:
     n_passes_gev: int
     n_passes_calratio: int
     n_passes_both: int
-    sum_weight_train: float
-    sum_weight_val: float
     sum_weight_total: float
     warnings: list[str] = field(default_factory=list)
 
@@ -125,8 +125,6 @@ def summarize_dataset(label: str, rows: ak.Array, meta: dict) -> DatasetSummary:
         n_passes_gev=n_passes_gev,
         n_passes_calratio=n_passes_calratio,
         n_passes_both=n_passes_both,
-        sum_weight_train=meta.get("sum_weight_train", 0.0),
-        sum_weight_val=meta.get("sum_weight_val", 0.0),
         sum_weight_total=meta.get("sum_weight_total", 0.0),
         warnings=warnings,
     )
@@ -371,11 +369,7 @@ def _summary_table_rows(summary: DatasetSummary) -> list[tuple[str, str]]:
         ("Passes GEV", f"{summary.n_passes_gev:,}"),
         ("Passes CalRatio", f"{summary.n_passes_calratio:,}"),
         ("Passes both", f"{summary.n_passes_both:,}"),
-        (
-            "Sum weight (train / val / total)",
-            f"{summary.sum_weight_train:.4g} / "
-            f"{summary.sum_weight_val:.4g} / {summary.sum_weight_total:.4g}",
-        ),
+        ("Sum weight (total)", f"{summary.sum_weight_total:.4g}"),
     ]
 
 
@@ -459,7 +453,11 @@ def render_pdf_report(
 @app.command()
 def check(
     output_dir: Path = typer.Argument(
-        ..., exists=True, file_okay=False, help="Directory containing fetch's output parquet files"
+        DEFAULT_OUTPUT_DIR,
+        exists=True,
+        file_okay=False,
+        help="Directory containing fetch's output parquet files (defaults to "
+        "the fetch default output dir)",
     ),
     report: Path = typer.Option(
         Path("fetch_check_report.pdf"),
@@ -496,8 +494,6 @@ def check(
     aggregate_meta = {
         "n_events": sum(s.n_events for s in dataset_summaries),
         "n_jets": sum(s.n_jets for s in dataset_summaries),
-        "sum_weight_train": sum(s.sum_weight_train for s in dataset_summaries),
-        "sum_weight_val": sum(s.sum_weight_val for s in dataset_summaries),
         "sum_weight_total": sum(s.sum_weight_total for s in dataset_summaries),
     }
     aggregate_summary = summarize_dataset("All datasets", aggregate_rows, aggregate_meta)

@@ -1,0 +1,79 @@
+"""
+Unified CLI entry point for this repo's tools.
+
+    rjbdt train ...        - train the veto BDT (see train/train.py)
+    rjbdt fetch ...         - fetch BDT training parquet (see fetch/fetch.py)
+    rjbdt fetch check ...   - validate fetch output and write a PDF report (see fetch/check.py)
+    rjbdt fetch clear ...   - delete fetch's output files (see fetch/clear.py)
+"""
+
+from pathlib import Path
+from typing import Optional
+
+import typer
+
+from fetch.check import check as run_check
+from fetch.clear import clear as run_clear
+from fetch.fetch import DEFAULT_CONFIG_FILE, fetch as run_fetch
+from train.train import train as run_train
+
+app = typer.Typer()
+app.command("train")(run_train)
+
+fetch_app = typer.Typer()
+fetch_app.command("check")(run_check)
+fetch_app.command("clear")(run_clear)
+
+
+@fetch_app.callback(invoke_without_command=True)
+def fetch_callback(
+    ctx: typer.Context,
+    config_file: Path = typer.Option(
+        DEFAULT_CONFIG_FILE,
+        "--config",
+        "-c",
+        exists=True,
+        help="YAML config listing the signal/background datasets "
+        "(defaults to fetch/samples.yaml)",
+    ),
+    output_dir: Optional[Path] = typer.Option(
+        None, "--output-dir", "-d", help="Override output_dir from the config"
+    ),
+    max_events: Optional[int] = typer.Option(
+        None, "--max-events", help="Override limits.max_events from the config"
+    ),
+    num_files: Optional[int] = typer.Option(
+        None, "--num-files", "-f", help="Override limits.num_files from the config"
+    ),
+    only: Optional[str] = typer.Option(
+        None,
+        "--only",
+        help="Only fetch datasets whose DID contains this substring (e.g. 'JZ4')",
+    ),
+    verbosity: int = typer.Option(
+        0, "--verbose", "-v", count=True, help="-v for INFO, -vv for DEBUG"
+    ),
+):
+    """Fetch BDT training parquet for every dataset in the YAML config."""
+    # A Click/Typer group callback always runs before its subcommand (e.g.
+    # `check`) - invoke_without_command=True only makes a subcommand
+    # optional, it doesn't skip this callback when one IS given. So this
+    # guard is required: without it, `rjbdt fetch check ...` would run a
+    # full fetch before check ever ran.
+    if ctx.invoked_subcommand is not None:
+        return
+    run_fetch(
+        config_file=config_file,
+        output_dir=output_dir,
+        max_events=max_events,
+        num_files=num_files,
+        only=only,
+        verbosity=verbosity,
+    )
+
+
+app.add_typer(fetch_app, name="fetch")
+
+
+if __name__ == "__main__":
+    app()

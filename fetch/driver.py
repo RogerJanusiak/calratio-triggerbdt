@@ -6,14 +6,14 @@ import awkward as ak
 import uproot
 import xgboost as xgb
 
-from data_fetch.config import DatasetInfo, FetchConfig
-from data_fetch.processing import chunk_weight_sums, transform_to_training
-from data_fetch.query import load_track_model
+from fetch.config import DatasetInfo, FetchConfig
+from fetch.processing import chunk_weight_sum, transform_to_training
+from fetch.query import load_track_model
 
 
 def iter_chunks(files, config: FetchConfig, dataset: str):
     """Stream raw per-event chunks from one dataset's already-delivered files."""
-    max_events = config.max_events_for(dataset)
+    max_events = config.max_events
     seen = 0
     for file in files:
         chunk = uproot.open(file)["atlas_xaod_tree"].arrays()  # type: ignore
@@ -56,8 +56,6 @@ def write_fetch_metadata(
     info: DatasetInfo,
     n_events: int,
     n_jets: int,
-    sum_weight_train: float,
-    sum_weight_val: float,
     sum_weight_total: float,
 ) -> None:
     """Write the per-dataset `_n_events.json` sidecar."""
@@ -70,8 +68,6 @@ def write_fetch_metadata(
                 "is_signal": info.is_signal,
                 "n_events": n_events,
                 "n_jets": n_jets,
-                "sum_weight_train": sum_weight_train,
-                "sum_weight_val": sum_weight_val,
                 "sum_weight_total": sum_weight_total,
             },
             f,
@@ -93,18 +89,13 @@ def run_fetch(dataset: str, files, info: DatasetInfo, config: FetchConfig, outpu
     jet_count = 0
     n_signal = 0
     event_offset = 0
-    sum_weight_train = 0.0
-    sum_weight_val = 0.0
     sum_weight_total = 0.0
 
     for chunk in iter_chunks(files, config, dataset):
         if len(chunk) == 0:
             continue
 
-        train, val, total = chunk_weight_sums(chunk, event_offset)
-        sum_weight_train += train
-        sum_weight_val += val
-        sum_weight_total += total
+        sum_weight_total += chunk_weight_sum(chunk)
 
         rows = transform_to_training(chunk, model, config, info, event_offset)
         event_offset += len(chunk)
@@ -129,8 +120,6 @@ def run_fetch(dataset: str, files, info: DatasetInfo, config: FetchConfig, outpu
         info,
         n_events=event_offset,
         n_jets=jet_count,
-        sum_weight_train=sum_weight_train,
-        sum_weight_val=sum_weight_val,
         sum_weight_total=sum_weight_total,
     )
 

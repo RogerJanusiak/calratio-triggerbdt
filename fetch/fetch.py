@@ -6,10 +6,10 @@ submits datasets to ServiceX, and writes a parquet per dataset into
 ``output_dir``.
 
 Usage:
-    fetch -v
-    fetch samples.yaml --max-events 2000 --num-files 1 -vv
+    rjbdt fetch -v
+    rjbdt fetch --config samples.yaml --max-events 2000 --num-files 1 -vv
 
-If no config file is given, defaults to data_fetch/samples.yaml.
+If no config file is given, defaults to fetch/samples.yaml.
 """
 
 import logging
@@ -120,11 +120,13 @@ def set_logging(verbosity: int) -> None:
 
 @app.command()
 def fetch(
-    config_file: Path = typer.Argument(
+    config_file: Path = typer.Option(
         DEFAULT_CONFIG_FILE,
+        "--config",
+        "-c",
         exists=True,
         help="YAML config listing the signal/background datasets "
-        "(defaults to data_fetch/samples.yaml)",
+        "(defaults to fetch/samples.yaml)",
     ),
     output_dir: Optional[Path] = typer.Option(
         None, "--output-dir", "-d", help="Override output_dir from the config"
