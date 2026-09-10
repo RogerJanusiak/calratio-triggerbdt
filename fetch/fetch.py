@@ -3,11 +3,14 @@ Fetch for CalRatio BDT training data.
 
 Reads a config listing signal and background datasets plus the selection,
 submits datasets to ServiceX, and writes a parquet per dataset into
-``output_dir``.
+``output_dir``. Every run also writes a self-contained HTML check report
+(see fetch/check.py's ``write_check_report``) once fetching is done -
+``--no-report`` skips it, ``--report-path`` changes where it goes.
 
 Usage:
     rjbdt fetch -v
     rjbdt fetch --config samples.yaml --max-events 2000 --num-files 1 -vv
+    rjbdt fetch --no-report
 
 If no config file is given, defaults to fetch/samples.yaml.
 """
@@ -50,10 +53,10 @@ def run_plan(plan, n_total: int, config, model) -> tuple[int, int, int]:
     n_ok = n_fail = 0
     total_jets = 0
 
-    console.rule("[4/5] Fetch datasets (ServiceX)", style=STEP_STYLE)
+    console.rule("[4/6] Fetch datasets (ServiceX)", style=STEP_STYLE)
     if not plan:
         console.print("[green]✓[/green] Nothing to fetch")
-        console.rule("[5/5] Process & write", style=STEP_STYLE)
+        console.rule("[5/6] Process & write", style=STEP_STYLE)
         console.print("[green]✓[/green] Nothing to process")
         return n_ok, n_fail, total_jets
 
@@ -63,7 +66,7 @@ def run_plan(plan, n_total: int, config, model) -> tuple[int, int, int]:
     results = deliver_all(samples, config)  # renders its own Transform/Download progress bars
     console.print(f"[green]✓[/green] Fetched {len(samples)} datasets")
 
-    console.rule("[5/5] Process & write", style=STEP_STYLE)
+    console.rule("[5/6] Process & write", style=STEP_STYLE)
 
     progress = Progress(
         SpinnerColumn(),
@@ -142,6 +145,17 @@ def fetch(
         "--only",
         help="Only fetch datasets whose DID contains this substring (e.g. 'JZ4')",
     ),
+    report_path: Path = typer.Option(
+        Path("fetch_check_report.html"),
+        "--report-path",
+        "-r",
+        help="Where to write the fetch check report (self-contained HTML)",
+    ),
+    report: bool = typer.Option(
+        True,
+        "--report/--no-report",
+        help="Write the fetch check report after fetching (on by default)",
+    ),
     verbosity: int = typer.Option(
         0, "--verbose", "-v", count=True, help="-v for INFO, -vv for DEBUG"
     ),
@@ -162,7 +176,7 @@ def fetch(
     from .config import build_fetch_plan, load_config, validate_output_dir
     from .query import load_track_model
 
-    console.rule("[1/5] Load configuration", style=STEP_STYLE)
+    console.rule("[1/6] Load configuration", style=STEP_STYLE)
 
     config = load_config(config_file)
 
@@ -195,16 +209,35 @@ def fetch(
     )
     console.print(Panel(summary, title="Run configuration", border_style="cyan", expand=False))
 
-    console.rule("[2/5] Load track-pileup model", style=STEP_STYLE)
+    console.rule("[2/6] Load track-pileup model", style=STEP_STYLE)
     with console.status("Loading model...", spinner="dots"):
         model = load_track_model(config.track_model)
     console.print("[green]✓[/green] Model loaded")
 
-    console.rule("[3/5] Plan datasets", style=STEP_STYLE)
+    console.rule("[3/6] Plan datasets", style=STEP_STYLE)
     plan, n_skip = build_fetch_plan(datasets, config)
     console.print(f"[green]✓[/green] {len(plan)} to fetch, {n_skip} already fetched (skipped)")
 
     n_ok, n_fail, total_jets = run_plan(plan, len(datasets), config, model)
+
+    report_line = ""
+    if report:
+        console.rule("[6/6] Write report", style=STEP_STYLE)
+        from .check import write_check_report
+
+        outcome = write_check_report(config.output_dir, report_path)
+        if outcome is None:
+            console.print("[yellow]No dataset output found to report on[/yellow]")
+        else:
+            n_datasets, n_warnings = outcome
+            if n_warnings:
+                console.print(
+                    f"[yellow]⚠ {n_warnings} warning(s) found across {n_datasets} datasets[/yellow]"
+                )
+            else:
+                console.print("[green]✓[/green] No issues found")
+            console.print(f"[green]✓[/green] Report written to {report_path.resolve()}")
+            report_line = f"\nReport: {report_path.resolve()}"
 
     console.print()
     result_style = "green" if n_fail == 0 else "yellow"
@@ -213,6 +246,7 @@ def fetch(
         f"[cyan]{n_skip} skipped[/cyan]  ·  "
         f"[red]{n_fail} failed[/red]  ·  out of {len(datasets)}\n"
         f"{total_jets:,} jets written to {config.output_dir}"
+        f"{report_line}"
     )
     console.print(Panel(result, title="Done", border_style=result_style, expand=False))
 

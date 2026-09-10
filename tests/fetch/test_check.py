@@ -3,23 +3,20 @@ from pathlib import Path
 
 import awkward as ak
 import xgboost as xgb
-from typer.testing import CliRunner
 
 from fetch.check import (
-    app,
     derive_histogram_arrays,
     discover_dataset_stems,
     load_dataset,
     render_background_pt_figures,
     summarize_dataset,
+    write_check_report,
 )
 from fetch.config import DatasetInfo, FetchConfig
 from fetch.driver import write_chunk, write_fetch_metadata
 from fetch.processing import transform_to_training
 
 TINY_TRACK_MODEL_PATH = Path(__file__).parent / "fixtures" / "tiny_track_model.json"
-
-runner = CliRunner()
 
 
 def load_tiny_track_model() -> xgb.Booster:
@@ -222,19 +219,19 @@ def test_render_background_pt_figures_adds_both_excl_variants_when_higher_jz_pre
     assert keys.index("x_log_y_log_excl_JZ0") < keys.index("x_log_y_log_excl_JZ0_JZ1_JZ2")
 
 
-# ------------------------------------------------------------------------- check CLI
+# ------------------------------------------------------------------ write_check_report
 
 
-def test_check_writes_report_with_dataset_and_aggregate_sections(tmp_path):
+def test_write_check_report_writes_report_with_dataset_and_aggregate_sections(tmp_path):
     signal_rows = make_rows(is_signal=True)
     background_rows = make_rows(is_signal=False)
     write_fixture_dataset(tmp_path, "sig_mH125_mS55_ct5320", signal_rows, is_signal_dataset=True)
     write_fixture_dataset(tmp_path, "bkg_JZ2", background_rows, is_signal_dataset=False)
 
     report_path = tmp_path / "report.html"
-    result = runner.invoke(app, [str(tmp_path), "--report", str(report_path)])
+    outcome = write_check_report(tmp_path, report_path)
 
-    assert result.exit_code == 0, result.output
+    assert outcome == (2, 0)  # 2 datasets, 0 warnings
     assert report_path.exists()
 
     document = report_path.read_text(encoding="utf-8")
@@ -258,7 +255,21 @@ def test_check_writes_report_with_dataset_and_aggregate_sections(tmp_path):
     assert document.count("data:image/png;base64,") == 9 + 5 + 2 * 9
 
 
-def test_check_exits_nonzero_when_no_datasets_found(tmp_path):
-    result = runner.invoke(app, [str(tmp_path)])
+def test_write_check_report_returns_none_when_no_datasets_found(tmp_path):
+    outcome = write_check_report(tmp_path, tmp_path / "report.html")
 
-    assert result.exit_code != 0
+    assert outcome is None
+    assert not (tmp_path / "report.html").exists()
+
+
+def test_write_check_report_reports_warnings_found(tmp_path):
+    write_fixture_dataset(tmp_path, "bkg_JZ2", make_rows(is_signal=False), is_signal_dataset=False)
+    write_fixture_dataset(
+        tmp_path, "sig_mH125_mS55_ct5320", make_rows(is_signal=True),
+        is_signal_dataset=True, n_jets=999,  # mismatches the real row count -> a warning
+    )
+
+    n_datasets, n_warnings = write_check_report(tmp_path, tmp_path / "report.html")
+
+    assert n_datasets == 2
+    assert n_warnings == 1

@@ -36,7 +36,19 @@ def train(
     plot_dir: Optional[Path] = typer.Option(
         None,
         "--plot-dir",
-        help="If set, save the metric curve and score-distribution plots here",
+        help="If set, also save the diagnostic plots here as standalone PNGs",
+    ),
+    report_path: Path = typer.Option(
+        Path("train_report.html"),
+        "--report-path",
+        "-r",
+        help="Where to write the training report (self-contained HTML with "
+        "the training log and diagnostic plots)",
+    ),
+    report: bool = typer.Option(
+        True,
+        "--report/--no-report",
+        help="Write the training report (on by default)",
     ),
     gev_cut: bool = typer.Option(
         False,
@@ -62,6 +74,7 @@ def train(
         input_dir,
         output,
         plot_dir,
+        report_path=report_path if report else None,
         apply_gev_cut=gev_cut,
         apply_calratio_cut=calratio_cut,
     )

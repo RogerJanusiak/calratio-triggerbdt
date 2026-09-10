@@ -10,8 +10,10 @@ Instead of a hard "is there any non-pileup track within dR" cut, this BDT takes 
 - `training.py` - the actual work:
   - Training hyperparameters (features, label, sample size, train/val split, XGBoost params, eval metric, boosting rounds, early stopping) are fixed as module-level constants.
   - `load_data` - reads every `*.parquet` file in the input directory, optionally applies the `passes_gev`/`passes_calratio` cuts written by `fetch` (kept as columns rather than pre-applied, so they can be turned on/off without re-fetching - both default to off, so training sees every jet unless asked otherwise), builds the fixed-length per-jet features from the jagged `track_pileup_score`/`track_dr` columns, and subsamples.
-  - `train` - randomly splits rows into train/validation (`VAL_FRAC=0.2`), trains an XGBoost booster with early stopping, saves the model, and (optionally) saves diagnostic plots.
-  - `save_plots` - saves the eval-metric curve and train/val score-distribution histograms as PNGs.
+  - `train` - randomly splits rows into train/validation (`VAL_FRAC=0.2`), trains an XGBoost booster with early stopping, saves the model, and (by default) writes the training report - see below.
+- `report.py` - the training report:
+  - Four diagnostic figures: the eval-metric curve (train vs val per boosting round), the model-score distribution split by signal/background and train/val (the overtraining check - a class's train and val histograms visibly diverging means the model memorized training rows), a weighted ROC-style curve (signal efficiency vs background acceptance on the held-out val split, computed by `weighted_roc_curve`), and XGBoost's feature importance.
+  - `render_training_report` - writes a single self-contained HTML file (plots inlined as base64 PNGs, same approach as [`rjbdt fetch`'s check report](../README.md#rjbdt-fetch---pull-training-data-from-servicex)) with a run summary table, the plots, and the full training log.
 
 See the repo-level [README](../README.md) for install instructions.
 
@@ -27,7 +29,14 @@ Example:
 rjbdt train -o veto_bdt_xgb.json
 ```
 
-Save diagnostic plots alongside the model, from a different input directory:
+Every run writes `train_report.html` (self-contained: run summary, the four diagnostic plots, and the full training log - including XGBoost's `verbose_eval` progress table, which normally only prints to stdout) next to the current directory by default. Pass `--report-path` for a different location, or `--no-report` to skip it entirely:
+
+```bash
+rjbdt train /path/to/fetch/output -o veto_bdt_xgb.json --report-path reports/run1.html
+rjbdt train /path/to/fetch/output -o veto_bdt_xgb.json --no-report
+```
+
+The same four plots can also be saved as standalone PNGs (independent of the report) via `--plot-dir`:
 
 ```bash
 rjbdt train /path/to/fetch/output -o veto_bdt_xgb.json --plot-dir plots/
@@ -39,10 +48,12 @@ rjbdt train /path/to/fetch/output -o veto_bdt_xgb.json --plot-dir plots/
 |---|---|---|---|
 | `INPUT_DIR` (argument) | | fetch default output dir | Directory of `fetch`'s `rjbdt fetch` output - every `*.parquet` file in it is used. |
 | `--output` | `-o` | `veto_bdt_xgb.json` | Path to save the trained model (XGBoost JSON format). |
-| `--plot-dir` | | none | If set, save the metric curve and score-distribution plots to this directory. |
+| `--report-path` | `-r` | `train_report.html` | Where to write the training report. |
+| `--report`/`--no-report` | | `--report` (on) | Write the training report. On by default; pass `--no-report` to skip it. |
+| `--plot-dir` | | none | If set, also save the four diagnostic plots here as standalone PNGs. |
 | `--gev-cut` | | off | Restrict training to jets passing the trigger's GEV cut (`passes_gev`). |
 | `--calratio-cut` | | off | Restrict training to jets passing the trigger's CalRatio cut (`passes_calratio`). |
-| `--verbose` | `-v` | warnings only | Increase logging: `-v` for INFO, `-vv` for DEBUG. |
+| `--verbose` | `-v` | warnings only | Increase logging: `-v` for INFO, `-vv` for DEBUG (independent of what the report captures - the report always gets the full INFO-level log regardless of this flag). |
 
 ### Training Parameters
 

@@ -1,5 +1,9 @@
+import contextlib
 import glob
+import io
 import logging
+import re
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -9,6 +13,27 @@ import pandas as pd
 import xgboost as xgb
 
 logger = logging.getLogger(__name__)
+
+
+class _Tee(io.TextIOBase):
+    """Writes to every given stream - used to mirror stdout into the report's
+    log buffer while still printing live to the real terminal (plain
+    `redirect_stdout(buffer)` would otherwise swallow XGBoost's
+    `verbose_eval` progress table, which prints straight to stdout rather
+    than going through `logging` - see xgboost.collective.communicator_print
+    - so training would go silent on the console until the run finished)."""
+
+    def __init__(self, *streams):
+        self._streams = streams
+
+    def write(self, s: str) -> int:
+        for stream in self._streams:
+            stream.write(s)
+        return len(s)
+
+    def flush(self) -> None:
+        for stream in self._streams:
+            stream.flush()
 
 FEATURES = [
     "jet_pt", "jet_eta", "jet_timing", "jet_width", "jet_emf",
@@ -91,9 +116,101 @@ def train(
     input_dir: Path,
     output_model: Path,
     plot_dir: Optional[Path] = None,
+    report_path: Optional[Path] = None,
     apply_gev_cut: bool = False,
     apply_calratio_cut: bool = False,
 ) -> xgb.Booster:
+    """
+    Train the veto BDT. If `report_path` is set (the CLI defaults it on -
+    see train.py), captures this whole run's log output (both this
+    module's own `logger.info` calls and XGBoost's `verbose_eval` progress,
+    which prints straight to stdout rather than going through `logging` -
+    see xgboost.collective.communicator_print) and writes a self-contained
+    HTML report alongside the model: that log, a summary table, and the
+    standard diagnostic plots (see train/report.py).
+    """
+    log_buffer = io.StringIO()
+    log_handler = logging.StreamHandler(log_buffer)
+    log_handler.setFormatter(logging.Formatter("%(message)s"))
+    log_handler.setLevel(logging.INFO)
+    logger.addHandler(log_handler)
+    previous_level = logger.level
+    logger.setLevel(logging.INFO)  # capture INFO for the report regardless of the CLI's -v setting
+
+    try:
+        with contextlib.redirect_stdout(_Tee(sys.stdout, log_buffer)):
+            model, report_context = _run_training(
+                input_dir, output_model, apply_gev_cut, apply_calratio_cut
+            )
+    finally:
+        logger.removeHandler(log_handler)
+        logger.setLevel(previous_level)
+
+    if plot_dir is not None or report_path is not None:
+        from .report import (
+            build_auc_curve_figure,
+            build_feature_importance_figure,
+            build_roc_figure,
+            build_score_distribution_figure,
+            weighted_roc_curve,
+        )
+
+        background_acceptance, signal_efficiency, auc = weighted_roc_curve(
+            report_context["y_val"], report_context["val_scores"], report_context["w_val"]
+        )
+        figures = {
+            f"{METRIC} curve": build_auc_curve_figure(report_context["evals_result"], METRIC),
+            "score distribution (overtraining check)": build_score_distribution_figure(
+                report_context["y_train"], report_context["train_scores"],
+                report_context["y_val"], report_context["val_scores"],
+            ),
+            "ROC (val split)": build_roc_figure(background_acceptance, signal_efficiency, auc),
+            "feature importance": build_feature_importance_figure(model),
+        }
+
+        if plot_dir is not None:
+            plot_dir.mkdir(parents=True, exist_ok=True)
+            for name, fig in figures.items():
+                slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+                fig.savefig(plot_dir / f"{slug}.png", bbox_inches="tight")
+            logger.info("Plots saved to %s", plot_dir)
+
+        if report_path is not None:
+            from .report import render_training_report
+
+            summary_rows = [
+                ("Train rows", f"{report_context['n_train']:,}"),
+                ("Val rows", f"{report_context['n_val']:,}"),
+                ("scale_pos_weight", f"{report_context['scale_pos_weight']:.6g}"),
+                ("Best iteration", str(model.best_iteration)),
+                (f"Best val {METRIC}", f"{model.best_score:.6g}"),
+                ("Val ROC AUC (background acceptance vs signal efficiency)", f"{auc:.6g}"),
+                ("Model output", str(output_model)),
+            ]
+            # render_training_report (via figure_to_data_uri) closes every
+            # figure once it's embedded - do this after plot_dir's own
+            # savefig calls above, which need the figures still open.
+            render_training_report(log_buffer.getvalue(), summary_rows, figures, report_path)
+            logger.info("Training report written to %s", report_path)
+        elif plot_dir is not None:
+            import matplotlib.pyplot as plt
+
+            for fig in figures.values():
+                plt.close(fig)
+
+    return model
+
+
+def _run_training(
+    input_dir: Path,
+    output_model: Path,
+    apply_gev_cut: bool,
+    apply_calratio_cut: bool,
+) -> tuple[xgb.Booster, dict]:
+    """The actual training run - everything `train()` needs both to save
+    the model and to build the report, split out so `train()` can wrap just
+    this in stdout/log capture without the report-building code (which logs
+    its own "written to" messages after the fact) getting captured too."""
     df = load_data(input_dir, apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut)
 
     # Weight signal to be 1.0.
@@ -167,65 +284,15 @@ def train(
     model.save_model(str(output_model))
     logger.info("Model saved to %s", output_model)
 
-    # Save diagnostic plots if requested
-    if plot_dir is not None:
-        save_plots(model, evals_result, dtrain, dval, plot_dir)
-
-    return model
-
-
-def save_plots(
-    model: xgb.Booster,
-    evals_result: dict,
-    dtrain: xgb.DMatrix,
-    dval: xgb.DMatrix,
-    plot_dir: Path,
-) -> None:
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    plot_dir.mkdir(parents=True, exist_ok=True)
-
-    train_metric = evals_result["train"][METRIC]
-    val_metric = evals_result["val"][METRIC]
-
-    fig, ax = plt.subplots(figsize=(7, 5))
-    ax.plot(train_metric, label="train")
-    ax.plot(val_metric, label="val")
-    ax.set_xlabel("boosting round")
-    ax.set_ylabel(METRIC)
-    ax.legend()
-    fig.savefig(plot_dir / f"{METRIC}_curve.png")
-    plt.close(fig)
-
-    train_scores = model.predict(dtrain)
-    val_scores = model.predict(dval)
-
-    fig, ax = plt.subplots(figsize=(7, 5))
-    ax.hist(
-        train_scores,
-        bins=100,
-        range=(0, 1),
-        histtype="step",
-        linewidth=1.5,
-        density=True,
-        label="train",
-    )
-    ax.hist(
-        val_scores,
-        bins=100,
-        range=(0, 1),
-        histtype="step",
-        linewidth=1.5,
-        density=True,
-        label="val",
-    )
-    ax.set_xlabel("model score")
-    ax.set_ylabel("density")
-    ax.legend()
-    fig.savefig(plot_dir / "score_distribution.png")
-    plt.close(fig)
-
-    logger.info("Plots saved to %s", plot_dir)
+    report_context = {
+        "evals_result": evals_result,
+        "y_train": y_train.to_numpy(),
+        "train_scores": model.predict(dtrain),
+        "y_val": y_val.to_numpy(),
+        "val_scores": model.predict(dval),
+        "w_val": w_val.to_numpy(),
+        "n_train": len(train_df),
+        "n_val": len(val_df),
+        "scale_pos_weight": scale_pos_weight,
+    }
+    return model, report_context

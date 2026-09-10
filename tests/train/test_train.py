@@ -43,10 +43,11 @@ def test_train_command_invokes_training_with_defaults(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
             input_dir=input_dir,
             output_model=output_model,
             plot_dir=plot_dir,
+            report_path=report_path,
             apply_gev_cut=apply_gev_cut,
             apply_calratio_cut=apply_calratio_cut,
         ),
@@ -58,6 +59,7 @@ def test_train_command_invokes_training_with_defaults(monkeypatch, tmp_path):
     assert captured["input_dir"] == input_dir
     assert captured["output_model"] == Path("veto_bdt_xgb.json")
     assert captured["plot_dir"] is None
+    assert captured["report_path"] == Path("train_report.html")  # report is on by default
     assert captured["apply_gev_cut"] is False
     assert captured["apply_calratio_cut"] is False
 
@@ -71,7 +73,7 @@ def test_train_command_passes_output_and_plot_dir_options(monkeypatch, tmp_path)
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
             input_dir=input_dir,
             output_model=output_model,
             plot_dir=plot_dir,
@@ -91,6 +93,43 @@ def test_train_command_passes_output_and_plot_dir_options(monkeypatch, tmp_path)
     assert captured["plot_dir"] == plot_dir
 
 
+def test_train_command_passes_custom_report_path(monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    report_path = tmp_path / "my_report.html"
+    captured = {}
+
+    monkeypatch.setattr(
+        "train.training.train",
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+            report_path=report_path
+        ),
+    )
+
+    result = runner.invoke(app, [str(input_dir), "--report-path", str(report_path)])
+
+    assert result.exit_code == 0
+    assert captured["report_path"] == report_path
+
+
+def test_train_command_no_report_flag_disables_report(monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    captured = {}
+
+    monkeypatch.setattr(
+        "train.training.train",
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+            report_path=report_path
+        ),
+    )
+
+    result = runner.invoke(app, [str(input_dir), "--no-report"])
+
+    assert result.exit_code == 0
+    assert captured["report_path"] is None
+
+
 def test_train_command_passes_gev_cut_option(monkeypatch, tmp_path):
     input_dir = tmp_path / "input"
     input_dir.mkdir()
@@ -98,7 +137,7 @@ def test_train_command_passes_gev_cut_option(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
             apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut
         ),
     )
@@ -117,7 +156,7 @@ def test_train_command_passes_calratio_cut_option(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
             apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut
         ),
     )
@@ -136,7 +175,7 @@ def test_train_command_passes_both_cut_options(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
             apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut
         ),
     )
@@ -152,7 +191,7 @@ def test_train_command_propagates_training_exceptions(monkeypatch, tmp_path):
     input_dir = tmp_path / "input"
     input_dir.mkdir()
 
-    def fake_train(input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False):
+    def fake_train(input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False):
         raise ValueError("No parquet files found")
 
     monkeypatch.setattr("train.training.train", fake_train)

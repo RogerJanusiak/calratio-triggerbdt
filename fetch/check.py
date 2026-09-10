@@ -7,9 +7,9 @@ GEV/CalRatio pass counts, and sanity-check warnings), and writes a single
 self-contained HTML report: a dropdown picks a sample (or the pooled "All
 datasets" view) and shows that sample's summary table and histograms.
 
-Usage:
-    rjbdt fetch check
-    rjbdt fetch check /path/to/output_dir --report my_report.html
+`write_check_report` is called automatically by `rjbdt fetch` itself (see
+fetch/fetch.py) once every dataset in the run has been fetched - there is no
+separate `rjbdt fetch check` command.
 """
 
 import base64
@@ -19,10 +19,10 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Optional
 
 import awkward as ak
 import numpy as np
-import typer
 from rich.console import Console
 from rich.progress import (
     BarColumn,
@@ -33,15 +33,12 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 
-from .config import DEFAULT_OUTPUT_DIR
-
 import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402 - backend must be set before this import
 from matplotlib.figure import Figure  # noqa: E402
 
-app = typer.Typer()
 console = Console()
 
 
@@ -776,33 +773,19 @@ def render_html_report(
     html_path.write_text(document, encoding="utf-8")
 
 
-@app.command()
-def check(
-    output_dir: Path = typer.Argument(
-        DEFAULT_OUTPUT_DIR,
-        exists=True,
-        file_okay=False,
-        help="Directory containing fetch's output parquet files (defaults to "
-        "the fetch default output dir)",
-    ),
-    report: Path = typer.Option(
-        Path("fetch_check_report.html"),
-        "--report",
-        "-r",
-        help="Where to write the HTML report",
-    ),
-):
-    """Validate fetch's output parquet files and write an HTML report."""
-    console.print()
-    console.print("Welcome to CalRatio BDT Fetch Check!", style="bold cyan", justify="center")
-    console.print()
+def write_check_report(output_dir: Path, report_path: Path) -> Optional[tuple[int, int]]:
+    """
+    Scan `rjbdt fetch`'s output parquet files in `output_dir` and write the
+    self-contained HTML report to `report_path`.
 
+    Returns `(n_datasets, n_warnings)`, or `None` if `output_dir` has no
+    fetch output to report on yet - a no-op rather than an error, since this
+    runs automatically at the end of every `rjbdt fetch` (see fetch/fetch.py)
+    and an empty output directory there isn't itself a failure.
+    """
     stems = discover_dataset_stems(output_dir)
     if not stems:
-        console.print(f"[yellow]No dataset parquet files found in {output_dir}[/yellow]")
-        raise typer.Exit(code=1)
-
-    console.print(f"Found {len(stems)} datasets in {output_dir}")
+        return None
 
     dataset_summaries: list[DatasetSummary] = []
     dataset_rows: list[ak.Array] = []
@@ -823,17 +806,9 @@ def check(
     }
     aggregate_summary = summarize_dataset("All datasets", aggregate_rows, aggregate_meta)
 
-    n_warnings = sum(len(s.warnings) for s in dataset_summaries)
-    if n_warnings:
-        console.print(f"[yellow]⚠ {n_warnings} warning(s) found across {len(stems)} datasets[/yellow]")
-    else:
-        console.print("[green]✓[/green] No issues found")
-
     render_html_report(
-        aggregate_summary, aggregate_rows, dataset_summaries, dataset_rows, output_dir, report
+        aggregate_summary, aggregate_rows, dataset_summaries, dataset_rows, output_dir, report_path
     )
-    console.print(f"[green]✓[/green] Report written to {report.resolve()}")
 
-
-if __name__ == "__main__":
-    app()
+    n_warnings = sum(len(s.warnings) for s in dataset_summaries)
+    return len(stems), n_warnings
