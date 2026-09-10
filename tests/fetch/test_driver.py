@@ -3,8 +3,8 @@ import json
 import awkward as ak
 import pytest
 
-from data_fetch.config import DatasetInfo, FetchConfig
-from data_fetch.driver import iter_chunks, run_fetch, write_chunk, write_fetch_metadata
+from fetch.config import DatasetInfo, FetchConfig
+from fetch.driver import iter_chunks, run_fetch, write_chunk, write_fetch_metadata
 
 
 class FakeTree:
@@ -36,7 +36,7 @@ def test_iter_chunks_yields_one_chunk_per_file_with_no_cap(monkeypatch):
     chunk1 = ak.Array([{}, {}])
     chunk2 = ak.Array([{}, {}, {}])
     fake_uproot = FakeUproot({"file1": chunk1, "file2": chunk2})
-    monkeypatch.setattr("data_fetch.driver.uproot", fake_uproot)
+    monkeypatch.setattr("fetch.driver.uproot", fake_uproot)
 
     config = FetchConfig(max_events=None)
     chunks = list(iter_chunks(["file1", "file2"], config, "dataset"))
@@ -48,9 +48,9 @@ def test_iter_chunks_yields_one_chunk_per_file_with_no_cap(monkeypatch):
 def test_iter_chunks_truncates_final_chunk_at_max_events(monkeypatch):
     chunk = ak.Array([{}] * 5)
     fake_uproot = FakeUproot({"file1": chunk})
-    monkeypatch.setattr("data_fetch.driver.uproot", fake_uproot)
+    monkeypatch.setattr("fetch.driver.uproot", fake_uproot)
 
-    config = FetchConfig(max_events=3, max_events_overrides={})
+    config = FetchConfig(max_events=3)
     chunks = list(iter_chunks(["file1"], config, "dataset"))
 
     assert len(chunks) == 1
@@ -66,7 +66,7 @@ def test_iter_chunks_stops_yielding_once_cap_reached(monkeypatch):
     """
     chunk = ak.Array([{}] * 5)
     fake_uproot = FakeUproot({"file1": chunk, "file2": chunk})
-    monkeypatch.setattr("data_fetch.driver.uproot", fake_uproot)
+    monkeypatch.setattr("fetch.driver.uproot", fake_uproot)
 
     config = FetchConfig(max_events=5)
     chunks = list(iter_chunks(["file1", "file2"], config, "dataset"))
@@ -114,8 +114,6 @@ def test_write_fetch_metadata_writes_expected_json(tmp_path):
         info=info,
         n_events=100,
         n_jets=42,
-        sum_weight_train=1.0,
-        sum_weight_val=2.0,
         sum_weight_total=3.0,
     )
 
@@ -127,8 +125,6 @@ def test_write_fetch_metadata_writes_expected_json(tmp_path):
         "is_signal": True,
         "n_events": 100,
         "n_jets": 42,
-        "sum_weight_train": 1.0,
-        "sum_weight_val": 2.0,
         "sum_weight_total": 3.0,
     }
 
@@ -141,9 +137,9 @@ def test_run_fetch_aggregates_across_chunks_and_writes_output(monkeypatch, tmp_p
         yield raw_chunk_1
         yield raw_chunk_2
 
-    weight_sums = iter([(1.0, 10.0, 100.0), (2.0, 20.0, 200.0)])
+    weight_sums = iter([100.0, 200.0])
 
-    def fake_chunk_weight_sums(chunk, event_offset):
+    def fake_chunk_weight_sum(chunk):
         return next(weight_sums)
 
     rows_per_chunk = iter(
@@ -156,9 +152,9 @@ def test_run_fetch_aggregates_across_chunks_and_writes_output(monkeypatch, tmp_p
     def fake_transform_to_training(chunk, model, config, info, event_offset):
         return next(rows_per_chunk)
 
-    monkeypatch.setattr("data_fetch.driver.iter_chunks", fake_iter_chunks)
-    monkeypatch.setattr("data_fetch.driver.chunk_weight_sums", fake_chunk_weight_sums)
-    monkeypatch.setattr("data_fetch.driver.transform_to_training", fake_transform_to_training)
+    monkeypatch.setattr("fetch.driver.iter_chunks", fake_iter_chunks)
+    monkeypatch.setattr("fetch.driver.chunk_weight_sum", fake_chunk_weight_sum)
+    monkeypatch.setattr("fetch.driver.transform_to_training", fake_transform_to_training)
 
     output = str(tmp_path / "ds.parquet")
     config = FetchConfig()
@@ -174,16 +170,14 @@ def test_run_fetch_aggregates_across_chunks_and_writes_output(monkeypatch, tmp_p
     meta = json.loads((tmp_path / "ds_n_events.json").read_text())
     assert meta["n_events"] == 5  # 3 + 2 raw chunk lengths
     assert meta["n_jets"] == 5
-    assert meta["sum_weight_train"] == 3.0
-    assert meta["sum_weight_val"] == 30.0
     assert meta["sum_weight_total"] == 300.0
 
 
 def test_run_fetch_loads_model_when_none_given(monkeypatch, tmp_path):
-    monkeypatch.setattr("data_fetch.driver.iter_chunks", lambda files, config, dataset: iter([]))
+    monkeypatch.setattr("fetch.driver.iter_chunks", lambda files, config, dataset: iter([]))
     load_calls = []
     monkeypatch.setattr(
-        "data_fetch.driver.load_track_model", lambda path: load_calls.append(path) or object()
+        "fetch.driver.load_track_model", lambda path: load_calls.append(path) or object()
     )
 
     output = str(tmp_path / "ds.parquet")

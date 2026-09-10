@@ -13,7 +13,7 @@ DEFAULT_MODEL_PATH = Path("/Users/rogerjanusiak/Documents/Physics/Trigger/calrat
 DEFAULT_OUTPUT_DIR = Path("/Users/rogerjanusiak/Documents/Physics/Data/QCDTraining")
 
 # Top-level keys load_config handles specially, not plain FetchConfig fields.
-_SPECIAL_KEYS = {"samples", "num_files_overrides", "max_events_overrides", "signal", "background"}
+_SPECIAL_KEYS = {"samples", "num_files_overrides", "signal", "background"}
 
 
 @dataclass
@@ -33,9 +33,8 @@ class FetchConfig:
 
     # --- limits: per-dataset volume limits, for quick test runs ---
     num_files: Optional[int] = 1
-    max_events: Optional[int] = 20000
+    max_events: Optional[int] = 10000
     num_files_overrides: dict[str, int] = field(default_factory=dict)
-    max_events_overrides: dict[str, int] = field(default_factory=dict)
 
     track_model: Path = DEFAULT_MODEL_PATH
     ignore_cache: bool = False
@@ -48,10 +47,6 @@ class FetchConfig:
     def num_files_for(self, dataset: str) -> Optional[int]:
         """Returns number of files to fetch for dataset, if override present, that, else default."""
         return self.num_files_overrides.get(dataset, self.num_files)
-
-    def max_events_for(self, dataset: str) -> Optional[int]:
-        """Returns number of events to fetch for dataset, if override present, that, else default."""
-        return self.max_events_overrides.get(dataset, self.max_events)
 
 
 def validate_output_dir(output_dir: Path) -> None:
@@ -79,7 +74,6 @@ def load_config(path: Path) -> FetchConfig:
         signal=signal,
         background=background,
         num_files_overrides=raw.get("num_files_overrides", {}) or {},
-        max_events_overrides=raw.get("max_events_overrides", {}) or {},
         **overrides,
     )
 

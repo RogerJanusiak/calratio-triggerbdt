@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from data_fetch.config import (
+from fetch.config import (
     FetchConfig,
     build_fetch_plan,
     load_config,
@@ -35,16 +35,6 @@ def test_num_files_for_returns_override_if_present():
     assert config.num_files_for("bkg1") == 1
 
 
-def test_max_events_for_returns_override_if_present():
-    config = FetchConfig(
-        max_events=20000,
-        max_events_overrides={"sig1": 10000},
-    )
-
-    assert config.max_events_for("sig1") == 10000
-    assert config.max_events_for("bkg1") == 20000
-
-
 def test_load_config_splits_signal_and_background(tmp_path):
     config_file = tmp_path / "config.yaml"
     config_file.write_text("""
@@ -72,14 +62,10 @@ def test_load_config_reads_overrides(tmp_path):
         num_files_overrides:
             sig1: 80
             bkg1: 2
-        max_events_overrides:
-            sig1: 10000
-            bkg1: 10
     """)
 
     config = load_config(config_file)
     assert config.num_files_overrides == {"sig1": 80, "bkg1": 2}
-    assert config.max_events_overrides == {"sig1": 10000, "bkg1": 10}
 
 
 def test_load_config_raises_when_file_is_empty(tmp_path):

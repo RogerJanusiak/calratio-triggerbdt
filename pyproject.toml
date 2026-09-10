@@ -27,11 +27,11 @@ dependencies = [
 dev = ["pytest"]
 
 [project.scripts]
-fetch = "data_fetch.fetch:app"
-fetch-check = "data_fetch.check:app"
+rjbdt = "rjbdt:app"
 
 [tool.setuptools]
-packages = ["data_fetch"]
+packages = ["fetch", "train"]
+py-modules = ["rjbdt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

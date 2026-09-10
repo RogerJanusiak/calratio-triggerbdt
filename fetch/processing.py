@@ -6,15 +6,12 @@ import xgboost as xgb
 
 from .config import DatasetInfo, FetchConfig
 
-EVENT_IDX_TRAIN_MAX = 10_000
-EVENT_IDX_VAL_MAX = 270_000
-
 TRACK_SCORE_FEATURES = ["pt", "phi", "eta", "d0", "qOverP", "delta_z0", "theta"]
 
 
-def chunk_weight_sums(chunk, event_offset: int) -> tuple[float, float, float]:
+def chunk_weight_sum(chunk) -> float:
     """
-    Sum one chunk's mcEventWeight into (train, val, total).
+    Sum one chunk's mcEventWeight.
 
     Summed over every processed event, before the GEV mask - an event with
     no GEV-passing jet gets no row in the parquet at all, so this is the
@@ -23,13 +20,7 @@ def chunk_weight_sums(chunk, event_offset: int) -> tuple[float, float, float]:
     processed event, not just the ones with a surviving jet) - see
     test_veto_bdt.ipynb's intro cell.
     """
-    idx = event_offset + np.arange(len(chunk))
-    w = ak.to_numpy(chunk["mcEventWeight"])
-    train = float(w[idx < EVENT_IDX_TRAIN_MAX].sum())
-    in_val = (idx >= EVENT_IDX_TRAIN_MAX) & (idx < EVENT_IDX_VAL_MAX)
-    val = float(w[in_val].sum())
-    total = float(w.sum())
-    return train, val, total
+    return float(ak.sum(chunk["mcEventWeight"]))
 
 
 def score_tracks(chunk, model: xgb.Booster):
@@ -93,6 +84,28 @@ def match_tracks_to_jets(jets, tracks, dr_cut: float):
     return pairs["track"][near], dR[near]
 
 
+def summarize_nearby_tracks(nearby_tracks, nearby_dR):
+    """
+    Fixed-length, per-jet summary of a jet's nearby tracks: how many there
+    are, and the min/max/mean of their track-pileup-BDT scores plus the
+    min dR - the training features a hard dR-veto BDT actually needs,
+    computed once here rather than downstream on every training run.
+
+    ``nearby_tracks``/``nearby_dR`` are still event-nested at this point
+    (shape event x jet x nearby-track - see match_tracks_to_jets), so the
+    reduction is over axis=2, the innermost (track) axis. A jet with no
+    nearby tracks reduces to None here, which fill_none turns into NaN -
+    XGBoost handles NaN natively as a missing value rather than a
+    fabricated finite number.
+    """
+    n_tracks = ak.num(nearby_dR, axis=2)
+    min_track_score = ak.fill_none(ak.min(nearby_tracks.score, axis=2), np.nan)
+    max_track_score = ak.fill_none(ak.max(nearby_tracks.score, axis=2), np.nan)
+    mean_track_score = ak.fill_none(ak.mean(nearby_tracks.score, axis=2), np.nan)
+    min_track_dr = ak.fill_none(ak.min(nearby_dR, axis=2), np.nan)
+    return n_tracks, min_track_score, max_track_score, mean_track_score, min_track_dr
+
+
 def compute_signal_label(chunk, jets, config: FetchConfig, info: DatasetInfo):
     """Per-jet signal label: True where a jet is within llp_jet_delta_r of an LLP."""
     if not info.is_signal:
@@ -126,8 +139,12 @@ def transform_to_training(
     Each row carries the jet's kinematics, its signal label, whether it
     passes the GEV cut and whether it passes the CalRatio cut (as their own
     columns, so a cut can be applied - or changed - downstream without
-    re-fetching), and the jagged list of every track within
-    ``track_jet_delta_r`` (features + BDT score).
+    re-fetching), a fixed-length summary of its nearby tracks
+    (``n_tracks``/``min_track_score``/``max_track_score``/``mean_track_score``/
+    ``min_track_dr`` - see ``summarize_nearby_tracks``), and the jagged list
+    of every track within ``track_jet_delta_r`` itself (features + BDT
+    score), kept alongside the summary so a different aggregation can still
+    be computed downstream without re-fetching.
 
     ``event_offset`` is the number of events already processed for this
     dataset before this chunk, so ``event_idx`` is a 0-based, per-dataset,
@@ -143,6 +160,9 @@ def transform_to_training(
     track_scores = score_tracks(chunk, model)
     tracks = build_tracks(chunk, track_scores)
     nearby_tracks, nearby_dR = match_tracks_to_jets(jets, tracks, config.track_jet_delta_r)
+    n_tracks, min_track_score, max_track_score, mean_track_score, min_track_dr = (
+        summarize_nearby_tracks(nearby_tracks, nearby_dR)
+    )
     is_llp = compute_signal_label(chunk, jets, config, info)
     passes_gev = jets.pt >= config.jet_pt_min
     passes_calratio = compute_calratio_mask(jets, config)
@@ -179,6 +199,12 @@ def transform_to_training(
         "passes_calratio": per_jet(passes_calratio),
         # target
         "signal": ak.values_astype(per_jet(is_llp), np.int32),
+        # fixed-length per-jet summary of nearby tracks (see summarize_nearby_tracks)
+        "n_tracks": per_jet(n_tracks),
+        "min_track_score": per_jet(min_track_score),
+        "max_track_score": per_jet(max_track_score),
+        "mean_track_score": per_jet(mean_track_score),
+        "min_track_dr": per_jet(min_track_dr),
         # nearby tracks - jagged, one list per jet
         "track_dr": per_jet(nearby_dR),
         "track_pt": per_jet(nearby_tracks.pt),

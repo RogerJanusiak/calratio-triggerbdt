@@ -1,0 +1,163 @@
+import logging
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from train.train import app, set_logging
+
+runner = CliRunner()
+
+
+def test_set_logging_maps_verbosity_to_level():
+    set_logging(0)
+    assert logging.getLogger().level == logging.WARNING
+
+    set_logging(1)
+    assert logging.getLogger().level == logging.INFO
+
+    set_logging(2)
+    assert logging.getLogger().level == logging.DEBUG
+
+
+def test_train_command_fails_when_input_dir_missing(tmp_path):
+    missing = tmp_path / "does_not_exist"
+
+    result = runner.invoke(app, [str(missing)])
+
+    assert result.exit_code != 0
+
+
+def test_train_command_fails_when_input_is_a_file(tmp_path):
+    input_file = tmp_path / "not_a_dir"
+    input_file.touch()
+
+    result = runner.invoke(app, [str(input_file)])
+
+    assert result.exit_code != 0
+
+
+def test_train_command_invokes_training_with_defaults(monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    captured = {}
+
+    monkeypatch.setattr(
+        "train.training.train",
+        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+            input_dir=input_dir,
+            output_model=output_model,
+            plot_dir=plot_dir,
+            apply_gev_cut=apply_gev_cut,
+            apply_calratio_cut=apply_calratio_cut,
+        ),
+    )
+
+    result = runner.invoke(app, [str(input_dir)])
+
+    assert result.exit_code == 0
+    assert captured["input_dir"] == input_dir
+    assert captured["output_model"] == Path("veto_bdt_xgb.json")
+    assert captured["plot_dir"] is None
+    assert captured["apply_gev_cut"] is False
+    assert captured["apply_calratio_cut"] is False
+
+
+def test_train_command_passes_output_and_plot_dir_options(monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    output = tmp_path / "model.json"
+    plot_dir = tmp_path / "plots"
+    captured = {}
+
+    monkeypatch.setattr(
+        "train.training.train",
+        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+            input_dir=input_dir,
+            output_model=output_model,
+            plot_dir=plot_dir,
+            apply_gev_cut=apply_gev_cut,
+            apply_calratio_cut=apply_calratio_cut,
+        ),
+    )
+
+    result = runner.invoke(
+        app,
+        [str(input_dir), "--output", str(output), "--plot-dir", str(plot_dir)],
+    )
+
+    assert result.exit_code == 0
+    assert captured["input_dir"] == input_dir
+    assert captured["output_model"] == output
+    assert captured["plot_dir"] == plot_dir
+
+
+def test_train_command_passes_gev_cut_option(monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    captured = {}
+
+    monkeypatch.setattr(
+        "train.training.train",
+        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+            apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut
+        ),
+    )
+
+    result = runner.invoke(app, [str(input_dir), "--gev-cut"])
+
+    assert result.exit_code == 0
+    assert captured["apply_gev_cut"] is True
+    assert captured["apply_calratio_cut"] is False
+
+
+def test_train_command_passes_calratio_cut_option(monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    captured = {}
+
+    monkeypatch.setattr(
+        "train.training.train",
+        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+            apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut
+        ),
+    )
+
+    result = runner.invoke(app, [str(input_dir), "--calratio-cut"])
+
+    assert result.exit_code == 0
+    assert captured["apply_gev_cut"] is False
+    assert captured["apply_calratio_cut"] is True
+
+
+def test_train_command_passes_both_cut_options(monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    captured = {}
+
+    monkeypatch.setattr(
+        "train.training.train",
+        lambda input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+            apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut
+        ),
+    )
+
+    result = runner.invoke(app, [str(input_dir), "--gev-cut", "--calratio-cut"])
+
+    assert result.exit_code == 0
+    assert captured["apply_gev_cut"] is True
+    assert captured["apply_calratio_cut"] is True
+
+
+def test_train_command_propagates_training_exceptions(monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+
+    def fake_train(input_dir, output_model, plot_dir=None, apply_gev_cut=False, apply_calratio_cut=False):
+        raise ValueError("No parquet files found")
+
+    monkeypatch.setattr("train.training.train", fake_train)
+
+    result = runner.invoke(app, [str(input_dir)])
+
+    assert result.exit_code != 0
+    assert isinstance(result.exception, ValueError)
