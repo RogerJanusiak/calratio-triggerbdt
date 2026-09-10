@@ -13,5 +13,25 @@ test:
   before_script:
     - pip install --upgrade pip
     - pip install -e ".[dev]"
+    # ServiceX credentials for tests/fetch/test_servicex_parquet_integration.py
+    # (see its module docstring and the README's Testing section). Set
+    # SERVICEX_TOKEN (masked) as a GitLab CI/CD variable; SERVICEX_ENDPOINT
+    # defaults to the UChicago analysis facility used locally. If
+    # SERVICEX_TOKEN isn't set, the file below still gets written (with an
+    # empty token) and the integration test skips itself instead of failing.
+    - |
+      cat > servicex.yaml <<EOF
+      api_endpoints:
+        - name: ci
+          endpoint: ${SERVICEX_ENDPOINT:-https://servicex.af.uchicago.edu}
+          token: ${SERVICEX_TOKEN:-}
+      default_endpoint: ci
+      cache_path: ${CI_PROJECT_DIR}/.cache/servicex
+      EOF
   script:
     - pytest -v
+  artifacts:
+    when: always
+    expire_in: 1 week
+    paths:
+      - test-output/servicex_vs_parquet/

@@ -10,6 +10,7 @@ from fetch.check import (
     derive_histogram_arrays,
     discover_dataset_stems,
     load_dataset,
+    render_background_pt_figures,
     summarize_dataset,
 )
 from fetch.config import DatasetInfo, FetchConfig
@@ -174,17 +175,54 @@ def test_derive_histogram_arrays_empty_rows_returns_empty_dict():
     assert derive_histogram_arrays(ak.Array([])) == {}
 
 
+# --------------------------------------------------------- render_background_pt_figures
+
+
+def make_background_rows(tags: list[str]) -> ak.Array:
+    """One background row per tag, just the fields render_background_pt_figures needs."""
+    n = len(tags)
+    return ak.Array(
+        {
+            "signal": [0] * n,
+            "jet_pt": [50.0 + i for i in range(n)],
+            "mcEventWeight": [1.0] * n,
+            "tag": tags,
+        }
+    )
+
+
+def test_render_background_pt_figures_only_excl_jz0_1_2_variant_missing_when_only_low_jz():
+    # Only JZ0-2 present: excluding JZ0 alone still leaves JZ1+JZ2, so that
+    # variant is built; excluding JZ0-2 together leaves nothing, so only
+    # that one is skipped rather than plotting an empty figure.
+    rows = make_background_rows(["JZ0", "JZ1", "JZ2"])
+
+    figures = render_background_pt_figures(rows)
+
+    assert set(figures) == {
+        "x_linear_y_linear", "x_linear_y_log", "x_log_y_linear", "x_log_y_log",
+        "x_log_y_log_excl_JZ0",
+    }
+
+
+def test_render_background_pt_figures_adds_both_excl_variants_when_higher_jz_present():
+    # JZ4 needs >1 distinct pt value - a single point gives degenerate
+    # (zero-width) log-spaced bins, which matplotlib can't log-scale.
+    rows = make_background_rows(["JZ0", "JZ1", "JZ2", "JZ4", "JZ4", "JZ4"])
+
+    figures = render_background_pt_figures(rows)
+
+    assert "x_log_y_log_excl_JZ0" in figures
+    assert "x_log_y_log_excl_JZ0_JZ1_JZ2" in figures
+    assert len(figures) == 6
+
+    # The exclude-JZ0 variant should come before the exclude-JZ0-2 variant,
+    # matching the "progressively more excluded" order they're built in.
+    keys = list(figures)
+    assert keys.index("x_log_y_log_excl_JZ0") < keys.index("x_log_y_log_excl_JZ0_JZ1_JZ2")
+
+
 # ------------------------------------------------------------------------- check CLI
-
-
-def count_pdf_pages(path: Path) -> int:
-    """Count page objects in a PDF without a PDF-parsing dependency.
-
-    "/Type /Page" also matches as a substring of "/Type /Pages" (the one
-    page-tree root object every PDF has), so subtract that count back out.
-    """
-    data = path.read_bytes()
-    return data.count(b"/Type /Page") - data.count(b"/Type /Pages")
 
 
 def test_check_writes_report_with_dataset_and_aggregate_sections(tmp_path):
@@ -193,17 +231,31 @@ def test_check_writes_report_with_dataset_and_aggregate_sections(tmp_path):
     write_fixture_dataset(tmp_path, "sig_mH125_mS55_ct5320", signal_rows, is_signal_dataset=True)
     write_fixture_dataset(tmp_path, "bkg_JZ2", background_rows, is_signal_dataset=False)
 
-    report_path = tmp_path / "report.pdf"
+    report_path = tmp_path / "report.html"
     result = runner.invoke(app, [str(tmp_path), "--report", str(report_path)])
 
     assert result.exit_code == 0, result.output
     assert report_path.exists()
-    assert report_path.read_bytes().startswith(b"%PDF")
 
-    # 1 title page + 8 pooled signal-vs-background fields + 4 background-pt
-    # axis-scale variants + 1 "All datasets" table + 2 datasets * (1 table
-    # page + 8 histogram fields) = 1 + 8 + 4 + 1 + 2 * 9 = 32.
-    assert count_pdf_pages(report_path) == 32
+    document = report_path.read_text(encoding="utf-8")
+    assert document.startswith("<!DOCTYPE html>")
+
+    # One dropdown option and one panel per sample: "All datasets" plus the
+    # two fixture datasets.
+    assert document.count("<option ") == 3
+    assert document.count('class="panel"') == 3
+    assert '<option value="all">All datasets</option>' in document
+    assert "sig_mH125_mS55_ct5320 (signal)" in document
+    assert "bkg_JZ2 (background)" in document
+
+    # Plots are inlined as data URIs, so the report is a single self-contained
+    # file: 8 HISTOGRAM_FIELDS + 1 extra log-y jet_pt variant = 9 figures per
+    # panel using build_histogram_figure, plus 5 stacked-by-JZ background-pt
+    # variants on the "All datasets" panel only - the 4 axis-scale variants
+    # plus the excl-JZ0 variant (this fixture's only background tag is JZ2,
+    # so excluding JZ0 alone still leaves something to plot, but excluding
+    # JZ0-2 together leaves nothing, so that 6th variant is skipped).
+    assert document.count("data:image/png;base64,") == 9 + 5 + 2 * 9
 
 
 def test_check_exits_nonzero_when_no_datasets_found(tmp_path):
