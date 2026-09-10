@@ -2,8 +2,8 @@
 Unified CLI entry point for this repo's tools.
 
     rjbdt train ...        - train the veto BDT (see train/train.py)
-    rjbdt fetch ...         - fetch BDT training parquet (see fetch/fetch.py)
-    rjbdt fetch check ...   - validate fetch output and write an HTML report (see fetch/check.py)
+    rjbdt fetch ...         - fetch BDT training parquet, then write a check
+                              report by default (see fetch/fetch.py, fetch/check.py)
     rjbdt fetch clear ...   - delete fetch's output files (see fetch/clear.py)
 """
 
@@ -12,7 +12,6 @@ from typing import Optional
 
 import typer
 
-from fetch.check import check as run_check
 from fetch.clear import clear as run_clear
 from fetch.fetch import DEFAULT_CONFIG_FILE, fetch as run_fetch
 from train.train import train as run_train
@@ -21,7 +20,6 @@ app = typer.Typer()
 app.command("train")(run_train)
 
 fetch_app = typer.Typer()
-fetch_app.command("check")(run_check)
 fetch_app.command("clear")(run_clear)
 
 
@@ -50,16 +48,27 @@ def fetch_callback(
         "--only",
         help="Only fetch datasets whose DID contains this substring (e.g. 'JZ4')",
     ),
+    report_path: Path = typer.Option(
+        Path("fetch_check_report.html"),
+        "--report-path",
+        "-r",
+        help="Where to write the fetch check report (self-contained HTML)",
+    ),
+    report: bool = typer.Option(
+        True,
+        "--report/--no-report",
+        help="Write the fetch check report after fetching (on by default)",
+    ),
     verbosity: int = typer.Option(
         0, "--verbose", "-v", count=True, help="-v for INFO, -vv for DEBUG"
     ),
 ):
     """Fetch BDT training parquet for every dataset in the YAML config."""
     # A Click/Typer group callback always runs before its subcommand (e.g.
-    # `check`) - invoke_without_command=True only makes a subcommand
+    # `clear`) - invoke_without_command=True only makes a subcommand
     # optional, it doesn't skip this callback when one IS given. So this
-    # guard is required: without it, `rjbdt fetch check ...` would run a
-    # full fetch before check ever ran.
+    # guard is required: without it, `rjbdt fetch clear ...` would run a
+    # full fetch before clear ever ran.
     if ctx.invoked_subcommand is not None:
         return
     run_fetch(
@@ -68,6 +77,8 @@ def fetch_callback(
         max_events=max_events,
         num_files=num_files,
         only=only,
+        report_path=report_path,
+        report=report,
         verbosity=verbosity,
     )
 

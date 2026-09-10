@@ -64,6 +64,56 @@ def test_fetch_applies_cli_overrides_onto_config(monkeypatch, tmp_path):
     assert captured["config"].num_files == 3
 
 
+def test_fetch_writes_check_report_by_default(monkeypatch, tmp_path):
+    track_model = tmp_path / "model.json"
+    track_model.touch()
+    base_config = FetchConfig(signal=["sig1"], background=["bkg1"], track_model=track_model)
+    captured = {}
+
+    monkeypatch.setattr("fetch.config.load_config", lambda path: base_config)
+    monkeypatch.setattr("fetch.config.validate_output_dir", lambda output_dir: None)
+    monkeypatch.setattr("fetch.query.load_track_model", lambda path: object())
+    monkeypatch.setattr("fetch.config.build_fetch_plan", lambda datasets, config: ([], 0))
+    monkeypatch.setattr("fetch.fetch.run_plan", lambda plan, n_total, config, model: (0, 0, 0))
+    monkeypatch.setattr(
+        "fetch.check.write_check_report",
+        lambda output_dir, report_path: captured.update(
+            output_dir=output_dir, report_path=report_path
+        )
+        or (1, 0),
+    )
+
+    report_path = tmp_path / "my_report.html"
+    result = runner.invoke(
+        app, ["--output-dir", str(tmp_path), "--report-path", str(report_path)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["output_dir"] == tmp_path
+    assert captured["report_path"] == report_path
+
+
+def test_fetch_no_report_flag_skips_report(monkeypatch, tmp_path):
+    track_model = tmp_path / "model.json"
+    track_model.touch()
+    base_config = FetchConfig(signal=["sig1"], background=["bkg1"], track_model=track_model)
+
+    monkeypatch.setattr("fetch.config.load_config", lambda path: base_config)
+    monkeypatch.setattr("fetch.config.validate_output_dir", lambda output_dir: None)
+    monkeypatch.setattr("fetch.query.load_track_model", lambda path: object())
+    monkeypatch.setattr("fetch.config.build_fetch_plan", lambda datasets, config: ([], 0))
+    monkeypatch.setattr("fetch.fetch.run_plan", lambda plan, n_total, config, model: (0, 0, 0))
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("write_check_report should not be called with --no-report")
+
+    monkeypatch.setattr("fetch.check.write_check_report", fail_if_called)
+
+    result = runner.invoke(app, ["--output-dir", str(tmp_path), "--no-report"])
+
+    assert result.exit_code == 0, result.output
+
+
 def test_fetch_raises_when_only_matches_no_datasets(monkeypatch):
     base_config = FetchConfig(signal=["sig1"], background=["bkg1"])
 

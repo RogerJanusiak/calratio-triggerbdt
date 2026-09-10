@@ -7,11 +7,11 @@ This repo brings together all the code used to fetch, check, and train the CalRa
 - `driver.py` - reads ServiceX's delivered files and drives one dataset's fetch (`iter_chunks`, `run_fetch`)
 - `processing.py` - turns a raw chunk into training rows (jet/track selection, signal labeling, CalRatio cut)
 - `fetch.py` - the `rjbdt fetch` CLI command
-- `check.py` - the `rjbdt fetch check` CLI command
+- `check.py` - `write_check_report`, called automatically by `rjbdt fetch` once it's done fetching (not its own CLI command)
 - `train/train.py` - the `rjbdt train` CLI command
 - `train/training.py` - trains the jet-level veto BDT on `rjbdt fetch`'s output (see [train/README.md](train/README.md))
 
-All three are subcommands of one unified `rjbdt` entry point (see `rjbdt.py`), installed by `pip install -e`.
+Both are subcommands of one unified `rjbdt` entry point (see `rjbdt.py`), installed by `pip install -e`.
 
 ## Setup
 
@@ -33,15 +33,7 @@ rjbdt fetch -v
 
 Every jet is written regardless of whether it would pass the trigger's GEV/CalRatio cuts - `passes_gev`/`passes_calratio` are kept as columns so those cuts can be applied (or changed) downstream without re-fetching.
 
-## `rjbdt fetch check` - validate and inspect fetched output
-
-Scans a directory of `rjbdt fetch`'s output parquet files, summarizes each dataset (event/jet counts, signal/background split, GEV/CalRatio pass counts, sanity-check warnings), and writes a single self-contained HTML report with signal-vs-background histograms - one section per dataset, plus an aggregate section across every dataset found.
-
-```bash
-rjbdt fetch check
-```
-
-Defaults to the fetch default output directory; pass a path to target a different one. Writes `fetch_check_report.html` in the current directory by default; use `--report` to choose a different path.
+Once fetching is done, every run also writes a check report by default: it scans every dataset's output parquet in `output_dir` (not just what this run just fetched - so previously-skipped datasets are included too), summarizes each one (event/jet counts, signal/background split, GEV/CalRatio pass counts, sanity-check warnings), and writes a single self-contained HTML report with signal-vs-background histograms - one section per dataset, plus an aggregate section across every dataset found. Writes `fetch_check_report.html` in the current directory by default; pass `--report-path`/`-r` for a different location, or `--no-report` to skip it entirely.
 
 ## `rjbdt fetch clear` - delete fetched output
 
@@ -61,7 +53,7 @@ Trains an XGBoost model to replace the fixed-dR track veto with a jet-level BDT,
 rjbdt train -o veto_bdt_xgb.json
 ```
 
-Defaults to the fetch default output directory; pass a path to target a different one.
+Defaults to the fetch default output directory; pass a path to target a different one. Every run also writes `train_report.html` by default - a self-contained report with the training log and the standard diagnostic plots (eval-metric curve, overtraining check, ROC, feature importance); pass `--no-report` to skip it, or `--report-path` for a different location.
 
 ## Testing
 
