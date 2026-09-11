@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
+from fetch.weighting import cross_section_weight
+
 logger = logging.getLogger(__name__)
 
 
@@ -119,6 +121,8 @@ def train(
     report_path: Optional[Path] = None,
     apply_gev_cut: bool = False,
     apply_calratio_cut: bool = False,
+    background_xsec: Optional[dict[int, dict]] = None,
+    luminosity_fb: float = 1.0,
 ) -> xgb.Booster:
     """
     Train the veto BDT. If `report_path` is set (the CLI defaults it on -
@@ -140,7 +144,8 @@ def train(
     try:
         with contextlib.redirect_stdout(_Tee(sys.stdout, log_buffer)):
             model, report_context = _run_training(
-                input_dir, output_model, apply_gev_cut, apply_calratio_cut
+                input_dir, output_model, apply_gev_cut, apply_calratio_cut,
+                background_xsec or {}, luminosity_fb,
             )
     finally:
         logger.removeHandler(log_handler)
@@ -201,20 +206,47 @@ def train(
     return model
 
 
+def compute_training_weights(
+    df: pd.DataFrame, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
+) -> np.ndarray:
+    """Per-row training weight: signal flat at 1.0, background via
+    cross_section_weight (the same formula fetch/check.py's report plots
+    use - see samples.yaml's background_xsec) rather than raw mcEventWeight.
+
+    These JZ samples use Pythia8's biased pT-hat sampling, so mcEventWeight's
+    scale varies by orders of magnitude both between and within slices.
+    Training directly on it lets a handful of outlier-weight background rows
+    dominate the entire background side of the loss - confirmed against an
+    actual training run: excluding the low-JZ slices (whose flat/large
+    weights had been accidentally anchoring things) collapsed
+    scale_pos_weight to ~1e-6 and produced a near-degenerate score
+    distribution, even though background row *count* was unaffected.
+    """
+    is_background = (df[LABEL] == 0).to_numpy()
+    weight = np.ones(len(df))
+    if is_background.any():
+        background_rows = ak.Array({
+            "dsid": df.loc[is_background, "dsid"].to_numpy(),
+            "mcEventWeight": df.loc[is_background, "mcEventWeight"].to_numpy(),
+        })
+        weight[is_background] = cross_section_weight(background_rows, background_xsec, luminosity_fb)
+    return weight
+
+
 def _run_training(
     input_dir: Path,
     output_model: Path,
     apply_gev_cut: bool,
     apply_calratio_cut: bool,
+    background_xsec: dict[int, dict],
+    luminosity_fb: float = 1.0,
 ) -> tuple[xgb.Booster, dict]:
     """The actual training run - everything `train()` needs both to save
     the model and to build the report, split out so `train()` can wrap just
     this in stdout/log capture without the report-building code (which logs
     its own "written to" messages after the fact) getting captured too."""
     df = load_data(input_dir, apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut)
-
-    # Weight signal to be 1.0.
-    df["weight"] = np.where(df[LABEL] == 1, 1.0, df["mcEventWeight"])
+    df["weight"] = compute_training_weights(df, background_xsec, luminosity_fb)
 
     # Remove negative event weights
     n_before = len(df)

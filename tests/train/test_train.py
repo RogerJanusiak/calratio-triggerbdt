@@ -43,7 +43,7 @@ def test_train_command_invokes_training_with_defaults(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False, background_xsec=None, luminosity_fb=1.0: captured.update(
             input_dir=input_dir,
             output_model=output_model,
             plot_dir=plot_dir,
@@ -73,7 +73,7 @@ def test_train_command_passes_output_and_plot_dir_options(monkeypatch, tmp_path)
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False, background_xsec=None, luminosity_fb=1.0: captured.update(
             input_dir=input_dir,
             output_model=output_model,
             plot_dir=plot_dir,
@@ -101,7 +101,7 @@ def test_train_command_passes_custom_report_path(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False, background_xsec=None, luminosity_fb=1.0: captured.update(
             report_path=report_path
         ),
     )
@@ -119,7 +119,7 @@ def test_train_command_no_report_flag_disables_report(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False, background_xsec=None, luminosity_fb=1.0: captured.update(
             report_path=report_path
         ),
     )
@@ -137,7 +137,7 @@ def test_train_command_passes_gev_cut_option(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False, background_xsec=None, luminosity_fb=1.0: captured.update(
             apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut
         ),
     )
@@ -156,7 +156,7 @@ def test_train_command_passes_calratio_cut_option(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False, background_xsec=None, luminosity_fb=1.0: captured.update(
             apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut
         ),
     )
@@ -175,7 +175,7 @@ def test_train_command_passes_both_cut_options(monkeypatch, tmp_path):
 
     monkeypatch.setattr(
         "train.training.train",
-        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False: captured.update(
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False, background_xsec=None, luminosity_fb=1.0: captured.update(
             apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut
         ),
     )
@@ -187,11 +187,43 @@ def test_train_command_passes_both_cut_options(monkeypatch, tmp_path):
     assert captured["apply_calratio_cut"] is True
 
 
+def test_train_command_forwards_background_xsec_and_luminosity_from_config(monkeypatch, tmp_path):
+    input_dir = tmp_path / "input"
+    input_dir.mkdir()
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("""
+        samples:
+            signal: []
+            background: []
+        luminosity_fb: 3.0
+        background_xsec:
+            801165:
+                cross_section_pb: 1.0
+                filter_efficiency: 1.0
+                k_factor: 1.0
+                sum_of_weights: 1.0
+    """)
+    captured = {}
+
+    monkeypatch.setattr(
+        "train.training.train",
+        lambda input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False, background_xsec=None, luminosity_fb=1.0: captured.update(
+            background_xsec=background_xsec, luminosity_fb=luminosity_fb
+        ),
+    )
+
+    result = runner.invoke(app, [str(input_dir), "--config", str(config_file)])
+
+    assert result.exit_code == 0, result.output
+    assert captured["luminosity_fb"] == 3.0
+    assert captured["background_xsec"][801165]["sum_of_weights"] == 1.0
+
+
 def test_train_command_propagates_training_exceptions(monkeypatch, tmp_path):
     input_dir = tmp_path / "input"
     input_dir.mkdir()
 
-    def fake_train(input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False):
+    def fake_train(input_dir, output_model, plot_dir=None, report_path=None, apply_gev_cut=False, apply_calratio_cut=False, background_xsec=None, luminosity_fb=1.0):
         raise ValueError("No parquet files found")
 
     monkeypatch.setattr("train.training.train", fake_train)

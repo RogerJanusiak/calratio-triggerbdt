@@ -32,10 +32,10 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 
+from .config import DEFAULT_CONFIG_FILE
+
 app = typer.Typer()
 console = Console()
-
-DEFAULT_CONFIG_FILE = Path(__file__).resolve().parent / "samples.yaml"
 
 STEP_STYLE = "bold cyan"
 
