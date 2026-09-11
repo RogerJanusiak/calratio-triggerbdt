@@ -4,7 +4,7 @@ from typing import Optional
 
 import typer
 
-from fetch.config import DEFAULT_OUTPUT_DIR
+from fetch.config import DEFAULT_CONFIG_FILE, DEFAULT_OUTPUT_DIR
 
 app = typer.Typer()
 
@@ -32,6 +32,15 @@ def train(
         "--output",
         "-o",
         help="Path to save the trained model (XGBoost JSON format)",
+    ),
+    config_file: Path = typer.Option(
+        DEFAULT_CONFIG_FILE,
+        "--config",
+        "-c",
+        exists=True,
+        help="YAML config to read background_xsec/luminosity_fb from, for "
+        "cross-section-weighting background training rows across JZ slices "
+        "(defaults to fetch/samples.yaml)",
     ),
     plot_dir: Optional[Path] = typer.Option(
         None,
@@ -68,7 +77,11 @@ def train(
 ):
     set_logging(verbosity)
 
+    from fetch.config import load_config
+
     from .training import train as run_train
+
+    config = load_config(config_file)
 
     run_train(
         input_dir,
@@ -77,6 +90,8 @@ def train(
         report_path=report_path if report else None,
         apply_gev_cut=gev_cut,
         apply_calratio_cut=calratio_cut,
+        background_xsec=config.background_xsec,
+        luminosity_fb=config.luminosity_fb,
     )
 
 

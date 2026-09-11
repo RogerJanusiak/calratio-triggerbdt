@@ -11,6 +11,7 @@ import yaml
 # TODO: Remove this default dir and raise an error if the user doesn't add default and doesn't put on in the command
 DEFAULT_MODEL_PATH = Path("/Users/rogerjanusiak/Documents/Physics/Trigger/calratioemulation/training/current_models/track_pileup_xgb.json")
 DEFAULT_OUTPUT_DIR = Path("/Users/rogerjanusiak/Documents/Physics/Data/QCDTraining")
+DEFAULT_CONFIG_FILE = Path(__file__).resolve().parent / "samples.yaml"
 
 # Top-level keys load_config handles specially, not plain FetchConfig fields.
 _SPECIAL_KEYS = {"samples", "num_files_overrides", "signal", "background"}

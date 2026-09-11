@@ -6,6 +6,7 @@ This repo brings together all the code used to fetch, check, and train the CalRa
 - `query.py` - builds and submits the ServiceX query (`build_query`, `build_sample`, `deliver_all`)
 - `driver.py` - reads ServiceX's delivered files and drives one dataset's fetch (`iter_chunks`, `run_fetch`)
 - `processing.py` - turns a raw chunk into training rows (jet/track selection, signal labeling, CalRatio cut)
+- `weighting.py` - `cross_section_weight`, the background JZ-slice normalization formula shared by `check.py`'s report plots and `train/training.py`'s BDT weighting
 - `fetch.py` - the `rjbdt fetch` CLI command
 - `check.py` - `write_check_report`, called automatically by `rjbdt fetch` once it's done fetching (not its own CLI command)
 - `train/train.py` - the `rjbdt train` CLI command
