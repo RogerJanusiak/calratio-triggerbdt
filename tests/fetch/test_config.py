@@ -5,6 +5,7 @@ import pytest
 from fetch.config import (
     FetchConfig,
     build_fetch_plan,
+    jz_index,
     load_config,
     parse_dataset,
     sanitize_for_filename,
@@ -66,6 +67,45 @@ def test_load_config_reads_overrides(tmp_path):
 
     config = load_config(config_file)
     assert config.num_files_overrides == {"sig1": 80, "bkg1": 2}
+
+
+def test_load_config_reads_background_xsec_and_luminosity(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("""
+        samples:
+            signal:
+                - sig1
+            background:
+                - bkg1
+        luminosity_fb: 2.5
+        background_xsec:
+            801165:
+                tag: JZ0
+                cross_section_pb: 78580000000.0
+                filter_efficiency: 0.9737051
+                k_factor: 1.0
+                sum_of_weights: 148849
+    """)
+
+    config = load_config(config_file)
+
+    assert config.luminosity_fb == 2.5
+    assert config.background_xsec[801165]["tag"] == "JZ0"
+    assert config.background_xsec[801165]["sum_of_weights"] == 148849
+
+
+def test_load_config_defaults_luminosity_and_background_xsec_when_absent(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("""
+        samples:
+            signal:
+                - sig1
+    """)
+
+    config = load_config(config_file)
+
+    assert config.luminosity_fb == 1.0
+    assert config.background_xsec == {}
 
 
 def test_load_config_raises_when_file_is_empty(tmp_path):
@@ -164,6 +204,18 @@ def test_parse_dataset_falls_back_to_unknown_tag():
     assert dataset_info.mH == 0
     assert dataset_info.mS == 0
     assert dataset_info.ct == 0
+
+
+def test_jz_index_extracts_slice_number():
+    dataset = "mc23_13p6TeV:mc23_13p6TeV.801169.Py8EG_A14NNPDF23LO_jj_JZ4.deriv.DAOD_LLP1"
+
+    assert jz_index(dataset) == 4
+
+
+def test_jz_index_returns_none_for_non_jz_dataset():
+    dataset = "mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME_mH125_mS55_ct5320"
+
+    assert jz_index(dataset) is None
 
 
 def test_build_fetch_plan_keeps_original_index_when_earlier_dataset_is_skipped(tmp_path):

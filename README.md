@@ -29,7 +29,7 @@ Reads a YAML config listing signal/background datasets, submits them to ServiceX
 rjbdt fetch -v
 ```
 
-(Uses `fetch/samples.yaml` by default; pass `--config` to override. See `rjbdt fetch --help` for options like `--output-dir`, `--max-events`, `--num-files`, and `--only`.)
+(Uses `fetch/samples.yaml` by default; pass `--config` to override. See `rjbdt fetch --help` for options like `--output-dir`, `--max-events`, `--num-files`, and `--only`. Background JZ0-JZ2 are skipped by default - pass `--all-jz` to include them too.)
 
 Every jet is written regardless of whether it would pass the trigger's GEV/CalRatio cuts - `passes_gev`/`passes_calratio` are kept as columns so those cuts can be applied (or changed) downstream without re-fetching.
 

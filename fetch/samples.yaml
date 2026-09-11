@@ -58,6 +58,65 @@ samples:
     - mc23_13p6TeV:mc23_13p6TeV.801172.Py8EG_A14NNPDF23LO_jj_JZ7.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 631 files, 24,970,000 events (39,572/file avg)
     - mc23_13p6TeV:mc23_13p6TeV.801173.Py8EG_A14NNPDF23LO_jj_JZ8.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 800 files, 24,880,000 events (31,100/file avg)
 
+
+luminosity_fb: 1.0
+
+background_xsec:
+  801165:  # JZ0
+    tag: JZ0
+    cross_section_pb: 78580000000.0
+    filter_efficiency: 0.9737051
+    k_factor: 1.0
+    sum_of_weights: 148849
+  801166:  # JZ1
+    tag: JZ1
+    cross_section_pb: 93900000000.0
+    filter_efficiency: 0.0351414
+    k_factor: 1.0
+    sum_of_weights: 263870
+  801167:  # JZ2
+    tag: JZ2
+    cross_section_pb: 2582600000.0
+    filter_efficiency: 0.01006532
+    k_factor: 1.0
+    sum_of_weights: 1367901
+  801168:  # JZ3
+    tag: JZ3
+    cross_section_pb: 28528000.0
+    filter_efficiency: 0.01190834
+    k_factor: 1.0
+    sum_of_weights: 18789053
+  801169:  # JZ4
+    tag: JZ4
+    cross_section_pb: 280140.0
+    filter_efficiency: 0.01374964
+    k_factor: 1.0
+    sum_of_weights: 107496192
+  801170:  # JZ5
+    tag: JZ5
+    cross_section_pb: 5132.7
+    filter_efficiency: 0.01515749
+    k_factor: 1.0
+    sum_of_weights: 62439997
+  801171:  # JZ6
+    tag: JZ6
+    cross_section_pb: 297.65
+    filter_efficiency: 0.01015106
+    k_factor: 1.0
+    sum_of_weights: 37450000
+  801172:  # JZ7
+    tag: JZ7
+    cross_section_pb: 19.413
+    filter_efficiency: 0.01227484
+    k_factor: 1.0
+    sum_of_weights: 24970000
+  801173:  # JZ8
+    tag: JZ8
+    cross_section_pb: 0.79798
+    filter_efficiency: 0.0118064
+    k_factor: 1.0
+    sum_of_weights: 24880000
+
 # Per-dataset override of num_files, keyed by the exact DID above.
 num_files_overrides:
   # JZ0-JZ3 average well under 10,000 events/file.

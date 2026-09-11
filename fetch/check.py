@@ -245,6 +245,46 @@ def per_dsid_normalized_weight(rows: ak.Array) -> np.ndarray:
     return out
 
 
+PB_TO_FB = 1000.0
+
+
+def cross_section_weight(
+    rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
+) -> np.ndarray:
+    """Per-jet background weight, cross-section-normalized across JZ slices.
+
+    weight_i = mcEventWeight_i * (cross_section_pb * PB_TO_FB * filter_efficiency
+               * k_factor * luminosity_fb) / sum_of_weights
+
+    ``background_xsec`` is samples.yaml's ``background_xsec`` table (dsid ->
+    cross_section_pb/filter_efficiency/k_factor/sum_of_weights - see that
+    file for where those numbers come from).
+
+    Unlike per_dsid_normalized_weight (which only fixes relative scale
+    between dsids, and is a no-op on a single dsid's own density-normalized
+    histogram), this changes each event's actual weight - it's needed
+    whenever JZ slices are pooled together, since raw mcEventWeight only
+    orders events correctly *within* one slice.
+    """
+    dsid = ak.to_numpy(rows["dsid"])
+    weight = ak.to_numpy(rows["mcEventWeight"])
+    out = np.zeros_like(weight, dtype=float)
+    for one_dsid in np.unique(dsid):
+        entry = background_xsec.get(int(one_dsid))
+        if entry is None:
+            raise KeyError(f"No background_xsec entry for dsid {one_dsid} - add it to samples.yaml")
+        norm = (
+            entry["cross_section_pb"] * PB_TO_FB
+            * entry["filter_efficiency"]
+            * entry.get("k_factor", 1.0)
+            * luminosity_fb
+            / entry["sum_of_weights"]
+        )
+        mask = dsid == one_dsid
+        out[mask] = weight[mask] * norm
+    return out
+
+
 LINEAR_X_MAX_PT = 200.0  # linear-x variants zoom into this range - see docstring below
 
 
@@ -298,10 +338,12 @@ def build_background_pt_figure(
     return fig
 
 
-def _filtered_background_pt_by_tag(rows: ak.Array) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """Background jet_pt/mcEventWeight, finite and pt>0 only, grouped by JZ
-    tag - so the stacked background jet_pt figure can show each slice's
-    contribution rather than just the pooled total."""
+def _filtered_background_pt_by_tag(
+    rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Background jet_pt/cross-section weight, finite and pt>0 only, grouped
+    by JZ tag - so the stacked background jet_pt figure can show each
+    slice's contribution rather than just the pooled total."""
     if len(rows) == 0:
         return {}
 
@@ -311,7 +353,7 @@ def _filtered_background_pt_by_tag(rows: ak.Array) -> dict[str, tuple[np.ndarray
         return {}
 
     pt = ak.to_numpy(bg["jet_pt"])
-    weight = ak.to_numpy(bg["mcEventWeight"])
+    weight = cross_section_weight(bg, background_xsec, luminosity_fb)
     tag = ak.to_numpy(bg["tag"])
     finite = np.isfinite(pt) & (pt > 0) & np.isfinite(weight)
     pt, weight, tag = pt[finite], weight[finite], tag[finite]
@@ -324,9 +366,11 @@ def _filtered_background_pt_by_tag(rows: ak.Array) -> dict[str, tuple[np.ndarray
     }
 
 
-def render_background_pt_figures(rows: ak.Array, n_bins: int = 150) -> dict[str, Figure]:
+def render_background_pt_figures(
+    rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0, n_bins: int = 150
+) -> dict[str, Figure]:
     """
-    mcEventWeight-weighted figures of background jet_pt, stacked by JZ
+    Cross-section-weighted figures of background jet_pt, stacked by JZ
     dataset, in all 4 combinations of linear/log x and y - so the axis-scale
     tradeoff can be judged directly instead of picking one - plus two more
     log-x/log-y variants with progressively more of the low-pt-hat slices
@@ -339,17 +383,13 @@ def render_background_pt_figures(rows: ak.Array, n_bins: int = 150) -> dict[str,
     - log y matters because the weighted spectrum falls steeply - linear y
       flattens everything but the lowest-pt slice into an invisible line.
 
-    Weighted by the per-event mcEventWeight (see the "simple weighting"
-    convention used elsewhere in this project - raw mcEventWeight, no
-    xsec/lumi normalization layer), NOT smoothed by this code. JZ slices
-    still aren't cross-section-weighted relative to each other (that's the
-    follow-up work this plot exists to check), so the stacked spectrum may
-    still be jagged at slice boundaries - if the xsec weighting is done
-    correctly, the total (the stack's outer envelope) should come out smooth
-    on its own even though the individual slices aren't. Artificially
-    smoothing the plot here would hide that check.
+    Weighted by cross_section_weight (see samples.yaml's background_xsec),
+    NOT smoothed by this code - if the xsec weighting is done correctly, the
+    total (the stack's outer envelope) should come out smooth on its own
+    even though the individual slices aren't. Artificially smoothing the
+    plot here would hide a broken normalization instead of showing it.
     """
-    pt_by_tag = _filtered_background_pt_by_tag(rows)
+    pt_by_tag = _filtered_background_pt_by_tag(rows, background_xsec, luminosity_fb)
     if not pt_by_tag:
         return {}
 
@@ -391,18 +431,22 @@ def render_dataset_figures(rows: ak.Array, label: str, color: str) -> dict[str, 
 
 
 def render_dataset_vs_background_figures(
-    rows: ak.Array, label: str, background_rows: ak.Array
+    rows: ak.Array,
+    label: str,
+    background_rows: ak.Array,
+    background_xsec: dict[int, dict],
+    luminosity_fb: float = 1.0,
 ) -> dict[str, Figure]:
     """
     One weighted overlay per field: this signal dataset's own jets vs. the
     total pooled JZ background - used on signal-dataset pages, since a
     signal dataset no longer contains any background jets of its own to
     compare against (query.py/processing.py now keep only LLP-matched jets
-    from signal datasets). Both sides use raw mcEventWeight: a single signal dataset is
-    one dsid, so no cross-benchmark normalization is needed here (that only
-    matters when pooling multiple signal dsids - see
-    render_signal_vs_background_figures), and background is already
-    correctly cross-section-normalized across JZ slices.
+    from signal datasets). The signal side uses raw mcEventWeight: a single
+    signal dataset is one dsid, so no cross-benchmark normalization is
+    needed here (that only matters when pooling multiple signal dsids - see
+    render_signal_vs_background_figures). The background side uses
+    cross_section_weight, since it pools multiple JZ slices.
     """
     if len(rows) == 0:
         return {}
@@ -410,7 +454,8 @@ def render_dataset_vs_background_figures(
     weight = ak.to_numpy(rows["mcEventWeight"])
     background_arrays = derive_histogram_arrays(background_rows)
     background_weight = (
-        ak.to_numpy(background_rows["mcEventWeight"]) if len(background_rows) > 0 else np.array([])
+        cross_section_weight(background_rows, background_xsec, luminosity_fb)
+        if len(background_rows) > 0 else np.array([])
     )
 
     figures: dict[str, Figure] = {}
@@ -422,7 +467,9 @@ def render_dataset_vs_background_figures(
     return figures
 
 
-def render_signal_vs_background_figures(aggregate_rows: ak.Array) -> dict[str, Figure]:
+def render_signal_vs_background_figures(
+    aggregate_rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
+) -> dict[str, Figure]:
     """
     All signal benchmarks combined vs. all JZ background combined, one
     weighted overlay per field - the top-level check that the fetch is
@@ -431,8 +478,8 @@ def render_signal_vs_background_figures(aggregate_rows: ak.Array) -> dict[str, F
     Signal is weighted by mcEventWeight normalized per-dsid
     (per_dsid_normalized_weight) so the many benchmark points combine
     fairly despite their wildly different absolute weight scales.
-    Background is weighted by raw mcEventWeight, since JZ slices are
-    already correctly cross-section-normalized relative to each other (see
+    Background is weighted by cross_section_weight, since JZ slices need
+    cross-section normalization to be comparable to each other (see
     render_background_pt_figures).
     """
     if len(aggregate_rows) == 0:
@@ -444,7 +491,8 @@ def render_signal_vs_background_figures(aggregate_rows: ak.Array) -> dict[str, F
 
     signal_weight = per_dsid_normalized_weight(signal_rows) if len(signal_rows) > 0 else np.array([])
     background_weight = (
-        ak.to_numpy(background_rows["mcEventWeight"]) if len(background_rows) > 0 else np.array([])
+        cross_section_weight(background_rows, background_xsec, luminosity_fb)
+        if len(background_rows) > 0 else np.array([])
     )
     signal_arrays = derive_histogram_arrays(signal_rows)
     background_arrays = derive_histogram_arrays(background_rows)
@@ -679,6 +727,8 @@ def render_html_report(
     dataset_rows: list[ak.Array],
     output_dir: Path,
     html_path: Path,
+    background_xsec: dict[int, dict],
+    luminosity_fb: float = 1.0,
 ) -> None:
     """Build the self-contained HTML report.
 
@@ -708,10 +758,12 @@ def render_html_report(
 
         progress.update(task, description="All datasets")
         aggregate_figures = {
-            **render_signal_vs_background_figures(aggregate_rows),
+            **render_signal_vs_background_figures(aggregate_rows, background_xsec, luminosity_fb),
             **{
                 f"background jet_pt ({name.replace('_', ' ')})": fig
-                for name, fig in render_background_pt_figures(aggregate_rows).items()
+                for name, fig in render_background_pt_figures(
+                    aggregate_rows, background_xsec, luminosity_fb
+                ).items()
             },
         }
         panels.append(_panel_html("all", "All datasets", aggregate_summary, aggregate_figures))
@@ -720,7 +772,9 @@ def render_html_report(
         for i, (summary, rows) in enumerate(zip(dataset_summaries, dataset_rows)):
             progress.update(task, description=summary.label)
             if summary.is_signal:
-                figures = render_dataset_vs_background_figures(rows, summary.label, background_rows)
+                figures = render_dataset_vs_background_figures(
+                    rows, summary.label, background_rows, background_xsec, luminosity_fb
+                )
             else:
                 figures = render_dataset_figures(rows, summary.label, "#4C72B0")
             key = f"ds-{i}"
@@ -773,10 +827,19 @@ def render_html_report(
     html_path.write_text(document, encoding="utf-8")
 
 
-def write_check_report(output_dir: Path, report_path: Path) -> Optional[tuple[int, int]]:
+def write_check_report(
+    output_dir: Path,
+    report_path: Path,
+    background_xsec: dict[int, dict],
+    luminosity_fb: float = 1.0,
+) -> Optional[tuple[int, int]]:
     """
     Scan `rjbdt fetch`'s output parquet files in `output_dir` and write the
     self-contained HTML report to `report_path`.
+
+    `background_xsec`/`luminosity_fb` are forwarded to cross_section_weight
+    for the background-pt and signal-vs-background figures - see
+    samples.yaml's `background_xsec` table and FetchConfig.luminosity_fb.
 
     Returns `(n_datasets, n_warnings)`, or `None` if `output_dir` has no
     fetch output to report on yet - a no-op rather than an error, since this
@@ -807,7 +870,14 @@ def write_check_report(output_dir: Path, report_path: Path) -> Optional[tuple[in
     aggregate_summary = summarize_dataset("All datasets", aggregate_rows, aggregate_meta)
 
     render_html_report(
-        aggregate_summary, aggregate_rows, dataset_summaries, dataset_rows, output_dir, report_path
+        aggregate_summary,
+        aggregate_rows,
+        dataset_summaries,
+        dataset_rows,
+        output_dir,
+        report_path,
+        background_xsec,
+        luminosity_fb,
     )
 
     n_warnings = sum(len(s.warnings) for s in dataset_summaries)
