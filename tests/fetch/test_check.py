@@ -2,9 +2,11 @@ import json
 from pathlib import Path
 
 import awkward as ak
+import pytest
 import xgboost as xgb
 
 from fetch.check import (
+    cross_section_weight,
     derive_histogram_arrays,
     discover_dataset_stems,
     load_dataset,
@@ -17,6 +19,17 @@ from fetch.driver import write_chunk, write_fetch_metadata
 from fetch.processing import transform_to_training
 
 TINY_TRACK_MODEL_PATH = Path(__file__).parent / "fixtures" / "tiny_track_model.json"
+
+TAG_TO_DSID = {"JZ0": 801165, "JZ1": 801166, "JZ2": 801167, "JZ4": 801169}
+
+# cross_section_pb chosen so cross_section_pb * PB_TO_FB * filter_efficiency
+# * k_factor / sum_of_weights == 1 - i.e. cross_section_weight reduces to
+# raw mcEventWeight at luminosity_fb=1, so existing weight-based assertions
+# don't need to change just because of xsec normalization.
+BACKGROUND_XSEC = {
+    dsid: {"cross_section_pb": 0.001, "filter_efficiency": 1.0, "k_factor": 1.0, "sum_of_weights": 1.0}
+    for dsid in (*TAG_TO_DSID.values(), 999)  # 999: make_rows(is_signal=False)'s dsid
+}
 
 
 def load_tiny_track_model() -> xgb.Booster:
@@ -70,7 +83,8 @@ def write_fixture_dataset(
 ) -> None:
     output = str(output_dir / f"{stem}.parquet")
     write_chunk([rows], output, file_index=0)
-    info = DatasetInfo(dsid=1, is_signal=is_signal_dataset, tag=stem, mH=0, mS=0, ct=0)
+    # dsid must match make_rows', so background_xsec lookup by dsid succeeds.
+    info = DatasetInfo(dsid=999, is_signal=is_signal_dataset, tag=stem, mH=0, mS=0, ct=0)
     fields = dict(
         n_events=len(rows), n_jets=len(rows),
         sum_weight_total=3.0,
@@ -172,6 +186,41 @@ def test_derive_histogram_arrays_empty_rows_returns_empty_dict():
     assert derive_histogram_arrays(ak.Array([])) == {}
 
 
+# ------------------------------------------------------------------- cross_section_weight
+
+
+def test_cross_section_weight_applies_per_dsid_normalization():
+    rows = ak.Array({"dsid": [1, 1, 2], "mcEventWeight": [2.0, 3.0, 5.0]})
+    background_xsec = {
+        1: {"cross_section_pb": 0.01, "filter_efficiency": 0.5, "k_factor": 1.0, "sum_of_weights": 10.0},
+        2: {"cross_section_pb": 0.02, "filter_efficiency": 1.0, "k_factor": 2.0, "sum_of_weights": 20.0},
+    }
+
+    weight = cross_section_weight(rows, background_xsec, luminosity_fb=1.0)
+
+    # dsid 1: mcEventWeight * (0.01 * 1000 * 0.5 * 1.0) / 10.0 = mcEventWeight * 0.5
+    # dsid 2: mcEventWeight * (0.02 * 1000 * 1.0 * 2.0) / 20.0 = mcEventWeight * 2.0
+    assert weight.tolist() == pytest.approx([1.0, 1.5, 10.0])
+
+
+def test_cross_section_weight_scales_linearly_with_luminosity():
+    rows = ak.Array({"dsid": [1], "mcEventWeight": [1.0]})
+    background_xsec = {
+        1: {"cross_section_pb": 0.001, "filter_efficiency": 1.0, "k_factor": 1.0, "sum_of_weights": 1.0},
+    }
+
+    weight = cross_section_weight(rows, background_xsec, luminosity_fb=5.0)
+
+    assert weight.tolist() == pytest.approx([5.0])
+
+
+def test_cross_section_weight_raises_for_unknown_dsid():
+    rows = ak.Array({"dsid": [42], "mcEventWeight": [1.0]})
+
+    with pytest.raises(KeyError):
+        cross_section_weight(rows, background_xsec={}, luminosity_fb=1.0)
+
+
 # --------------------------------------------------------- render_background_pt_figures
 
 
@@ -183,6 +232,7 @@ def make_background_rows(tags: list[str]) -> ak.Array:
             "signal": [0] * n,
             "jet_pt": [50.0 + i for i in range(n)],
             "mcEventWeight": [1.0] * n,
+            "dsid": [TAG_TO_DSID[t] for t in tags],
             "tag": tags,
         }
     )
@@ -194,7 +244,7 @@ def test_render_background_pt_figures_only_excl_jz0_1_2_variant_missing_when_onl
     # that one is skipped rather than plotting an empty figure.
     rows = make_background_rows(["JZ0", "JZ1", "JZ2"])
 
-    figures = render_background_pt_figures(rows)
+    figures = render_background_pt_figures(rows, BACKGROUND_XSEC)
 
     assert set(figures) == {
         "x_linear_y_linear", "x_linear_y_log", "x_log_y_linear", "x_log_y_log",
@@ -207,7 +257,7 @@ def test_render_background_pt_figures_adds_both_excl_variants_when_higher_jz_pre
     # (zero-width) log-spaced bins, which matplotlib can't log-scale.
     rows = make_background_rows(["JZ0", "JZ1", "JZ2", "JZ4", "JZ4", "JZ4"])
 
-    figures = render_background_pt_figures(rows)
+    figures = render_background_pt_figures(rows, BACKGROUND_XSEC)
 
     assert "x_log_y_log_excl_JZ0" in figures
     assert "x_log_y_log_excl_JZ0_JZ1_JZ2" in figures
@@ -229,7 +279,7 @@ def test_write_check_report_writes_report_with_dataset_and_aggregate_sections(tm
     write_fixture_dataset(tmp_path, "bkg_JZ2", background_rows, is_signal_dataset=False)
 
     report_path = tmp_path / "report.html"
-    outcome = write_check_report(tmp_path, report_path)
+    outcome = write_check_report(tmp_path, report_path, BACKGROUND_XSEC)
 
     assert outcome == (2, 0)  # 2 datasets, 0 warnings
     assert report_path.exists()
@@ -256,7 +306,7 @@ def test_write_check_report_writes_report_with_dataset_and_aggregate_sections(tm
 
 
 def test_write_check_report_returns_none_when_no_datasets_found(tmp_path):
-    outcome = write_check_report(tmp_path, tmp_path / "report.html")
+    outcome = write_check_report(tmp_path, tmp_path / "report.html", BACKGROUND_XSEC)
 
     assert outcome is None
     assert not (tmp_path / "report.html").exists()
@@ -269,7 +319,7 @@ def test_write_check_report_reports_warnings_found(tmp_path):
         is_signal_dataset=True, n_jets=999,  # mismatches the real row count -> a warning
     )
 
-    n_datasets, n_warnings = write_check_report(tmp_path, tmp_path / "report.html")
+    n_datasets, n_warnings = write_check_report(tmp_path, tmp_path / "report.html", BACKGROUND_XSEC)
 
     assert n_datasets == 2
     assert n_warnings == 1

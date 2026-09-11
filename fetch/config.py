@@ -36,6 +36,10 @@ class FetchConfig:
     max_events: Optional[int] = 10000
     num_files_overrides: dict[str, int] = field(default_factory=dict)
 
+    # --- background cross-section normalization (see samples.yaml) ---
+    luminosity_fb: float = 1.0
+    background_xsec: dict[int, dict] = field(default_factory=dict)
+
     track_model: Path = DEFAULT_MODEL_PATH
     ignore_cache: bool = False
     skip_existing: bool = True
@@ -117,6 +121,13 @@ def parse_dataset(dataset: str, is_signal: bool) -> DatasetInfo:
         mS=0,
         ct=0,
     )
+
+
+def jz_index(dataset: str) -> Optional[int]:
+    """The JZ slice number for a background DID (e.g. 4 for '..._jj_JZ4...'),
+    or None if the DID has no JZ tag."""
+    m = re.search(r"JZ(\d+)", dataset)
+    return int(m.group(1)) if m else None
 
 
 def sanitize_for_filename(dataset: str) -> str:
