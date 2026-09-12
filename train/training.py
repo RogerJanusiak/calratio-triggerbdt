@@ -46,7 +46,7 @@ VAL_FRAC = 0.2
 SAMPLE_SIZE = 2_000_000
 RANDOM_STATE = 42
 METRIC = "auc"
-NUM_BOOST_ROUND = 500
+NUM_BOOST_ROUND = 1000
 EARLY_STOPPING_ROUNDS = 20
 
 PARAMS = {
@@ -123,6 +123,7 @@ def train(
     apply_calratio_cut: bool = False,
     background_xsec: Optional[dict[int, dict]] = None,
     luminosity_fb: float = 1.0,
+    weight_background: bool = False,
 ) -> xgb.Booster:
     """
     Train the veto BDT. If `report_path` is set (the CLI defaults it on -
@@ -145,7 +146,7 @@ def train(
         with contextlib.redirect_stdout(_Tee(sys.stdout, log_buffer)):
             model, report_context = _run_training(
                 input_dir, output_model, apply_gev_cut, apply_calratio_cut,
-                background_xsec or {}, luminosity_fb,
+                background_xsec or {}, luminosity_fb, weight_background,
             )
     finally:
         logger.removeHandler(log_handler)
@@ -186,6 +187,7 @@ def train(
             summary_rows = [
                 ("Train rows", f"{report_context['n_train']:,}"),
                 ("Val rows", f"{report_context['n_val']:,}"),
+                ("Background weighted for training", str(weight_background)),
                 ("scale_pos_weight", f"{report_context['scale_pos_weight']:.6g}"),
                 ("Best iteration", str(model.best_iteration)),
                 (f"Best val {METRIC}", f"{model.best_score:.6g}"),
@@ -207,11 +209,16 @@ def train(
 
 
 def compute_training_weights(
-    df: pd.DataFrame, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
+    df: pd.DataFrame,
+    background_xsec: dict[int, dict],
+    luminosity_fb: float = 1.0,
+    weight_background: bool = True,
 ) -> np.ndarray:
     """Per-row training weight: signal flat at 1.0, background via
     cross_section_weight (the same formula fetch/check.py's report plots
-    use - see samples.yaml's background_xsec) rather than raw mcEventWeight.
+    use - see samples.yaml's background_xsec) rather than raw mcEventWeight,
+    unless `weight_background` is False, in which case background is also
+    flat at 1.0.
 
     These JZ samples use Pythia8's biased pT-hat sampling, so mcEventWeight's
     scale varies by orders of magnitude both between and within slices.
@@ -220,11 +227,16 @@ def compute_training_weights(
     actual training run: excluding the low-JZ slices (whose flat/large
     weights had been accidentally anchoring things) collapsed
     scale_pos_weight to ~1e-6 and produced a near-degenerate score
-    distribution, even though background row *count* was unaffected.
+    distribution, even though background row *count* was unaffected. This is
+    also why `weight_background=False` is the training-split default (see
+    train.py's --weight-background flag): flat background weights let the
+    BDT learn from every background process on equal footing instead of
+    being dominated by whichever has the largest cross-section-weighted
+    yield; the physical weighting is still applied for validation/eval.
     """
     is_background = (df[LABEL] == 0).to_numpy()
     weight = np.ones(len(df))
-    if is_background.any():
+    if weight_background and is_background.any():
         background_rows = ak.Array({
             "dsid": df.loc[is_background, "dsid"].to_numpy(),
             "mcEventWeight": df.loc[is_background, "mcEventWeight"].to_numpy(),
@@ -240,17 +252,24 @@ def _run_training(
     apply_calratio_cut: bool,
     background_xsec: dict[int, dict],
     luminosity_fb: float = 1.0,
+    weight_background: bool = False,
 ) -> tuple[xgb.Booster, dict]:
     """The actual training run - everything `train()` needs both to save
     the model and to build the report, split out so `train()` can wrap just
     this in stdout/log capture without the report-building code (which logs
     its own "written to" messages after the fact) getting captured too."""
     df = load_data(input_dir, apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut)
-    df["weight"] = compute_training_weights(df, background_xsec, luminosity_fb)
+
+    df["weight"] = compute_training_weights(
+        df, background_xsec, luminosity_fb, weight_background=weight_background
+    )
+    df["eval_weight"] = compute_training_weights(
+        df, background_xsec, luminosity_fb, weight_background=True
+    )
 
     # Remove negative event weights
     n_before = len(df)
-    df = df[df["weight"] > 0]
+    df = df[(df["weight"] > 0) & (df["eval_weight"] > 0)]
     if len(df) < n_before:
         logger.info(
             "Dropped %d/%d rows with non-positive weight (XGBoost requires "
@@ -270,11 +289,15 @@ def _run_training(
     if SAMPLE_SIZE is not None and SAMPLE_SIZE < len(train_df):
         train_df = train_df.sample(SAMPLE_SIZE, random_state=RANDOM_STATE)
 
-    logger.info("%d train rows, %d val rows", len(train_df), len(val_df))
+    logger.info(
+        "%d train rows, %d val rows (background_weighted=%s for training; "
+        "validation is always cross-section-weighted)",
+        len(train_df), len(val_df), weight_background,
+    )
 
     # Split features/labels/weights out of each split
     X_train, y_train, w_train = train_df[FEATURES], train_df[LABEL], train_df["weight"]
-    X_val, y_val, w_val = val_df[FEATURES], val_df[LABEL], val_df["weight"]
+    X_val, y_val, w_val = val_df[FEATURES], val_df[LABEL], val_df["eval_weight"]
 
     # Build XGBoost's DMatrices
     dtrain = xgb.DMatrix(X_train, label=y_train, weight=w_train)

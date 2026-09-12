@@ -71,6 +71,14 @@ def train(
         help="Restrict training to jets passing the trigger's CalRatio cut "
         "(default: train on all jets)",
     ),
+    weight_background: bool = typer.Option(
+        False,
+        "--weight-background/--no-weight-background",
+        help="Cross-section-weight background rows in the training split "
+        "(default: off, so the BDT trains on all backgrounds flat/"
+        "unweighted). Validation is always cross-section-weighted "
+        "regardless of this setting.",
+    ),
     verbosity: int = typer.Option(
         0, "--verbose", "-v", count=True, help="-v for INFO, -vv for DEBUG"
     ),
@@ -92,6 +100,7 @@ def train(
         apply_calratio_cut=calratio_cut,
         background_xsec=config.background_xsec,
         luminosity_fb=config.luminosity_fb,
+        weight_background=weight_background,
     )
 
 
