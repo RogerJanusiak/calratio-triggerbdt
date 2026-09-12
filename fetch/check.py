@@ -88,6 +88,11 @@ HISTOGRAM_FIELDS = [
     "jet_emf",
     "mu",
     "n_nearby_tracks",
+    "n_tracks",
+    "min_track_score",
+    "max_track_score",
+    "mean_track_score",
+    "min_track_dr",
 ]
 
 
@@ -173,18 +178,63 @@ def summarize_dataset(label: str, rows: ak.Array, meta: dict) -> DatasetSummary:
     )
 
 
-def derive_histogram_arrays(rows: ak.Array) -> dict[str, np.ndarray]:
-    """Flat numpy array per histogram field, including the derived n_nearby_tracks."""
-    if len(rows) == 0:
-        return {}
+def _cut_region_summary(rows: ak.Array, label: str) -> DatasetSummary:
+    """Summary table for a post-hoc jet selection (e.g. jets failing the
+    CalRatio cut), as opposed to a whole fetched dataset.
 
+    Reuses summarize_dataset's jet-level stats, but n_events/sum_weight_total
+    come from this subset itself (deduped to one row per event via
+    _first_occurrence_mask - see its docstring) rather than a fetch-time
+    sidecar, since a cut region has no sidecar of its own.
+    """
+    if len(rows) == 0:
+        return summarize_dataset(label, rows, {})
+    event_mask = _first_occurrence_mask(rows)
+    return summarize_dataset(
+        label,
+        rows,
+        {
+            "n_events": int(event_mask.sum()),
+            "sum_weight_total": float(ak.to_numpy(rows["mcEventWeight"])[event_mask].sum()),
+        },
+    )
+
+
+def _first_occurrence_mask(rows: ak.Array) -> np.ndarray:
+    """Boolean mask picking one row per unique (dsid, event_idx) pair.
+
+    `rows` is one row per surviving jet, and event-level fields (like `mu`)
+    are broadcast to every jet of their event (see processing.py's
+    `per_event`). Histogramming such a field straight off `rows` would
+    implicitly reweight it by each event's surviving-jet count - use this
+    mask to dedup back down to one row per event first.
+    """
+    dsid = ak.to_numpy(rows["dsid"]).astype(np.int64)
+    event_idx = ak.to_numpy(rows["event_idx"]).astype(np.int64)
+    _, first_indices = np.unique(np.stack([dsid, event_idx], axis=1), axis=0, return_index=True)
+    mask = np.zeros(len(rows), dtype=bool)
+    mask[first_indices] = True
+    return mask
+
+
+def derive_histogram_arrays(rows: ak.Array) -> tuple[dict[str, np.ndarray], np.ndarray]:
+    """Flat numpy array per histogram field, including the derived
+    n_nearby_tracks, plus the event_mask needed to weight `mu` correctly
+    (see `_first_occurrence_mask` - `mu` is event-level, not per-jet, so it's
+    deduped to one entry per event here rather than left one-per-jet)."""
+    if len(rows) == 0:
+        return {}, np.array([], dtype=bool)
+
+    event_mask = _first_occurrence_mask(rows)
     arrays = {}
     for field_name in HISTOGRAM_FIELDS:
         if field_name == "n_nearby_tracks":
             arrays[field_name] = ak.to_numpy(ak.num(rows["track_pt"], axis=1))
+        elif field_name == "mu":
+            arrays[field_name] = ak.to_numpy(rows[field_name])[event_mask]
         else:
             arrays[field_name] = ak.to_numpy(rows[field_name])
-    return arrays
+    return arrays, event_mask
 
 
 def build_histogram_figure(
@@ -192,13 +242,31 @@ def build_histogram_figure(
 ) -> Figure:
     """One field's mcEventWeight-weighted, density-normalized histogram, with
     one or more overlaid series as (label, values, weights, color).
+
+    Each series also gets its per-bin statistical uncertainty overlaid -
+    sqrt(sum(w_i^2)) in that bin, scaled by the same (total_weight * bin_width)
+    factor the density normalization itself uses - so an apparent
+    signal/background separation can be told apart from a bin-to-bin
+    fluctuation, especially in smaller populations like the cut-region plots.
     """
     fig, ax = plt.subplots(figsize=(5, 3.2))
     with np.errstate(invalid="ignore"):  # an empty series draws nothing
         for label, values, weights, color in series:
             if len(values) == 0:
                 continue
-            ax.hist(values, bins=40, weights=weights, density=True, alpha=0.6, label=label, color=color)
+            counts, edges, _ = ax.hist(
+                values, bins=40, weights=weights, density=True, alpha=0.6, label=label, color=color
+            )
+            finite = np.isfinite(values)
+            finite_weights = weights[finite]
+            total_weight = finite_weights.sum()
+            if finite_weights.size == 0 or total_weight == 0:
+                continue
+            sum_sq_weight, _ = np.histogram(values[finite], bins=edges, weights=finite_weights**2)
+            bin_widths = np.diff(edges)
+            errs = np.sqrt(sum_sq_weight) / (total_weight * bin_widths)
+            centers = 0.5 * (edges[:-1] + edges[1:])
+            ax.errorbar(centers, counts, yerr=errs, fmt="none", ecolor=color, elinewidth=1, capsize=2)
     if y_log:
         ax.set_yscale("log")
     ax.set_xlabel(field_name)
@@ -264,8 +332,14 @@ def build_background_pt_figure(
     useful. Binning is restricted to that window too, not just the axis
     limits, so the bin width - and thus the resolution you actually see -
     matches the zoomed range instead of being set by the full-range span.
+
+    The total stack height gets a statistical error bar per bin - sqrt(sum of
+    weight^2) pooled across every JZ tag, since the stack's outer envelope
+    (not any one slice) is the actual background prediction this figure is
+    checking the shape of.
     """
     all_pt = np.concatenate([pt for pt, _weight in pt_by_tag.values()])
+    all_weight = np.concatenate([weight for _pt, weight in pt_by_tag.values()])
     if x_log:
         bins = np.logspace(np.log10(all_pt.min()), np.log10(all_pt.max()), n_bins)
     else:
@@ -285,6 +359,13 @@ def build_background_pt_figure(
         color=colors,
         label=tags,
         linewidth=0,
+    )
+    total_counts, _ = np.histogram(all_pt, bins=bins, weights=all_weight)
+    sum_sq_weight, _ = np.histogram(all_pt, bins=bins, weights=all_weight**2)
+    centers = 0.5 * (bins[:-1] + bins[1:])
+    ax.errorbar(
+        centers, total_counts, yerr=np.sqrt(sum_sq_weight),
+        fmt="none", ecolor="#edeff1", elinewidth=1, capsize=2,
     )
     if x_log:
         ax.set_xscale("log")
@@ -384,11 +465,12 @@ def render_dataset_figures(rows: ak.Array, label: str, color: str) -> dict[str, 
     """One weighted histogram figure per field, this (background/JZ) dataset's own rows only."""
     if len(rows) == 0:
         return {}
-    arrays = derive_histogram_arrays(rows)
+    arrays, event_mask = derive_histogram_arrays(rows)
     weight = ak.to_numpy(rows["mcEventWeight"])
     figures: dict[str, Figure] = {}
     for field_name, values in arrays.items():
-        _add_histogram_figures(figures, field_name, [(label, values, weight, color)])
+        w = weight[event_mask] if field_name == "mu" else weight
+        _add_histogram_figures(figures, field_name, [(label, values, w, color)])
     return figures
 
 
@@ -412,9 +494,9 @@ def render_dataset_vs_background_figures(
     """
     if len(rows) == 0:
         return {}
-    arrays = derive_histogram_arrays(rows)
+    arrays, event_mask = derive_histogram_arrays(rows)
     weight = ak.to_numpy(rows["mcEventWeight"])
-    background_arrays = derive_histogram_arrays(background_rows)
+    background_arrays, background_event_mask = derive_histogram_arrays(background_rows)
     background_weight = (
         cross_section_weight(background_rows, background_xsec, luminosity_fb)
         if len(background_rows) > 0 else np.array([])
@@ -422,9 +504,11 @@ def render_dataset_vs_background_figures(
 
     figures: dict[str, Figure] = {}
     for field_name, values in arrays.items():
-        series = [(label, values, weight, "#DD8452")]
+        w = weight[event_mask] if field_name == "mu" else weight
+        series = [(label, values, w, "#DD8452")]
         if field_name in background_arrays:
-            series.append(("background (all JZ)", background_arrays[field_name], background_weight, "#4C72B0"))
+            bg_w = background_weight[background_event_mask] if field_name == "mu" else background_weight
+            series.append(("background (all JZ)", background_arrays[field_name], bg_w, "#4C72B0"))
         _add_histogram_figures(figures, field_name, series)
     return figures
 
@@ -456,16 +540,18 @@ def render_signal_vs_background_figures(
         cross_section_weight(background_rows, background_xsec, luminosity_fb)
         if len(background_rows) > 0 else np.array([])
     )
-    signal_arrays = derive_histogram_arrays(signal_rows)
-    background_arrays = derive_histogram_arrays(background_rows)
+    signal_arrays, signal_event_mask = derive_histogram_arrays(signal_rows)
+    background_arrays, background_event_mask = derive_histogram_arrays(background_rows)
 
     figures: dict[str, Figure] = {}
     for field_name in HISTOGRAM_FIELDS:
         series = []
         if field_name in signal_arrays:
-            series.append(("signal (all benchmarks)", signal_arrays[field_name], signal_weight, "#DD8452"))
+            sig_w = signal_weight[signal_event_mask] if field_name == "mu" else signal_weight
+            series.append(("signal (all benchmarks)", signal_arrays[field_name], sig_w, "#DD8452"))
         if field_name in background_arrays:
-            series.append(("background (all JZ)", background_arrays[field_name], background_weight, "#4C72B0"))
+            bg_w = background_weight[background_event_mask] if field_name == "mu" else background_weight
+            series.append(("background (all JZ)", background_arrays[field_name], bg_w, "#4C72B0"))
         _add_histogram_figures(figures, field_name, series)
     return figures
 
@@ -697,9 +783,15 @@ def render_html_report(
     One panel per sample, all inlined in a single file, with a dropdown
     switching between them: "All datasets" holds the pooled
     signal-vs-background overview plus the background-pt spectrum variants,
-    and each dataset gets its own panel (signal datasets are overlaid
-    against the total pooled background, since a signal dataset no longer
-    carries any background jets of its own - see
+    "CalRatio cut region (failed)" holds the same pooled overview restricted
+    to jets that failed the CalRatio cut (high EMF - see
+    processing.py's compute_calratio_mask), so a real signal/background
+    separation in that smaller, cut-away population can be judged against its
+    statistical error bars (every histogram in this report carries them - see
+    build_histogram_figure) rather than mistaken for a bin-to-bin
+    fluctuation, and each dataset gets its own panel (signal datasets are
+    overlaid against the total pooled background, since a signal dataset no
+    longer carries any background jets of its own - see
     render_dataset_vs_background_figures).
 
     Panels are keyed by index rather than by label, since labels come from
@@ -716,7 +808,7 @@ def render_html_report(
     panels: list[str] = []
 
     with _make_progress() as progress:
-        task = progress.add_task("Building report", total=1 + len(dataset_summaries))
+        task = progress.add_task("Building report", total=2 + len(dataset_summaries))
 
         progress.update(task, description="All datasets")
         aggregate_figures = {
@@ -729,6 +821,32 @@ def render_html_report(
             },
         }
         panels.append(_panel_html("all", "All datasets", aggregate_summary, aggregate_figures))
+        progress.advance(task)
+
+        progress.update(task, description="CalRatio cut region")
+        failed_calratio_mask = (
+            ~ak.to_numpy(aggregate_rows["passes_calratio"]).astype(bool)
+            if len(aggregate_rows) > 0
+            else np.array([], dtype=bool)
+        )
+        failed_calratio_rows = aggregate_rows[failed_calratio_mask] if len(aggregate_rows) > 0 else aggregate_rows
+        failed_calratio_summary = _cut_region_summary(
+            failed_calratio_rows, "CalRatio cut region (failed)"
+        )
+        failed_calratio_figures = render_signal_vs_background_figures(
+            failed_calratio_rows, background_xsec, luminosity_fb
+        )
+        options.append(
+            '    <option value="cut_region_calratio">CalRatio cut region (failed)</option>'
+        )
+        panels.append(
+            _panel_html(
+                "cut_region_calratio",
+                "CalRatio cut region (failed jets)",
+                failed_calratio_summary,
+                failed_calratio_figures,
+            )
+        )
         progress.advance(task)
 
         for i, (summary, rows) in enumerate(zip(dataset_summaries, dataset_rows)):

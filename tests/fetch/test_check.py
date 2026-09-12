@@ -171,18 +171,25 @@ def test_summarize_dataset_warns_on_sidecar_mismatch():
 def test_derive_histogram_arrays_includes_derived_n_nearby_tracks():
     rows = make_rows(is_signal=True)
 
-    arrays = derive_histogram_arrays(rows)
+    arrays, event_mask = derive_histogram_arrays(rows)
 
     assert set(arrays) == {
         "jet_pt", "jet_eta", "jet_phi", "jet_timing", "jet_width", "jet_emf",
-        "mu", "n_nearby_tracks",
+        "mu", "n_nearby_tracks", "n_tracks", "min_track_score", "max_track_score",
+        "mean_track_score", "min_track_dr",
     }
     assert arrays["n_nearby_tracks"].tolist() == [1, 1, 1]
     assert arrays["jet_pt"].tolist() == [50.0, 5.0, 60.0]
+    # mu is event-level (2 events: [30.0, 32.0]), broadcast to 3 jet rows -
+    # derive_histogram_arrays dedups it back down to one entry per event.
+    assert arrays["mu"].tolist() == [30.0, 32.0]
+    assert event_mask.tolist() == [True, False, True]
 
 
 def test_derive_histogram_arrays_empty_rows_returns_empty_dict():
-    assert derive_histogram_arrays(ak.Array([])) == {}
+    arrays, event_mask = derive_histogram_arrays(ak.Array([]))
+    assert arrays == {}
+    assert event_mask.tolist() == []
 
 
 # --------------------------------------------------------- render_background_pt_figures
@@ -251,22 +258,28 @@ def test_write_check_report_writes_report_with_dataset_and_aggregate_sections(tm
     document = report_path.read_text(encoding="utf-8")
     assert document.startswith("<!DOCTYPE html>")
 
-    # One dropdown option and one panel per sample: "All datasets" plus the
-    # two fixture datasets.
-    assert document.count("<option ") == 3
-    assert document.count('class="panel"') == 3
+    # One dropdown option and one panel per sample: "All datasets", the
+    # CalRatio cut-region section, plus the two fixture datasets.
+    assert document.count("<option ") == 4
+    assert document.count('class="panel"') == 4
     assert '<option value="all">All datasets</option>' in document
+    assert (
+        '<option value="cut_region_calratio">CalRatio cut region (failed)</option>' in document
+    )
     assert "sig_mH125_mS55_ct5320 (signal)" in document
     assert "bkg_JZ2 (background)" in document
 
     # Plots are inlined as data URIs, so the report is a single self-contained
-    # file: 8 HISTOGRAM_FIELDS + 1 extra log-y jet_pt variant = 9 figures per
+    # file: 13 HISTOGRAM_FIELDS + 1 extra log-y jet_pt variant = 14 figures per
     # panel using build_histogram_figure, plus 5 stacked-by-JZ background-pt
     # variants on the "All datasets" panel only - the 4 axis-scale variants
     # plus the excl-JZ0 variant (this fixture's only background tag is JZ2,
     # so excluding JZ0 alone still leaves something to plot, but excluding
-    # JZ0-2 together leaves nothing, so that 6th variant is skipped).
-    assert document.count("data:image/png;base64,") == 9 + 5 + 2 * 9
+    # JZ0-2 together leaves nothing, so that 6th variant is skipped). The
+    # CalRatio cut-region panel contributes 0: make_rows' jet_emf (0.04-0.05)
+    # passes the cut for every fixture jet, so nothing fails it and that
+    # panel renders its "no plots" placeholder instead.
+    assert document.count("data:image/png;base64,") == 14 + 5 + 2 * 14
 
 
 def test_write_check_report_returns_none_when_no_datasets_found(tmp_path):

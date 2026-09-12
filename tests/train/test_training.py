@@ -62,6 +62,33 @@ def test_compute_training_weights_no_background_rows_skips_cross_section_lookup(
     assert weight.tolist() == [1.0, 1.0]
 
 
+def test_compute_training_weights_weight_background_false_flattens_background():
+    df = pd.DataFrame({
+        "dsid": [1, 1, 2],
+        "mcEventWeight": [2.0, 3.0, 5.0],
+        LABEL: [0, 0, 0],
+    })
+
+    weight = compute_training_weights(df, BACKGROUND_XSEC, weight_background=False)
+
+    assert weight.tolist() == [1.0, 1.0, 1.0]
+
+
+def test_compute_training_weights_weight_background_false_skips_xsec_lookup():
+    """With weight_background=False, a background dsid missing from
+    background_xsec must not raise - the cross-section lookup should be
+    skipped entirely, not attempted and caught."""
+    df = pd.DataFrame({
+        "dsid": [42],
+        "mcEventWeight": [1.0],
+        LABEL: [0],
+    })
+
+    weight = compute_training_weights(df, background_xsec={}, weight_background=False)
+
+    assert weight.tolist() == [1.0]
+
+
 def test_compute_training_weights_raises_for_background_dsid_missing_from_xsec():
     df = pd.DataFrame({
         "dsid": [42],
