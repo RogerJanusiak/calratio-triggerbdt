@@ -5,6 +5,9 @@ Unified CLI entry point for this repo's tools.
     rjbdt fetch ...         - fetch BDT training parquet, then write a check
                               report by default (see fetch/fetch.py, fetch/check.py)
     rjbdt fetch clear ...   - delete fetch's output files (see fetch/clear.py)
+    rjbdt results ...       - score the veto BDT and current trigger emulation
+                              on held-out data and write a report (see
+                              results/results.py)
 """
 
 from pathlib import Path
@@ -14,10 +17,12 @@ import typer
 
 from fetch.clear import clear as run_clear
 from fetch.fetch import DEFAULT_CONFIG_FILE, MIN_BACKGROUND_JZ, fetch as run_fetch
+from results.results import results as run_results
 from train.train import train as run_train
 
 app = typer.Typer()
 app.command("train")(run_train)
+app.command("results")(run_results)
 
 fetch_app = typer.Typer()
 fetch_app.command("clear")(run_clear)
@@ -32,7 +37,7 @@ def fetch_callback(
         "-c",
         exists=True,
         help="YAML config listing the signal/background datasets "
-        "(defaults to fetch/samples.yaml)",
+        "(defaults to core/samples.yaml)",
     ),
     output_dir: Optional[Path] = typer.Option(
         None, "--output-dir", "-d", help="Override output_dir from the config"

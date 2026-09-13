@@ -4,7 +4,7 @@ import pytest
 import xgboost as xgb
 from servicex import Sample
 
-from fetch.config import FetchConfig
+from core.config import FetchConfig
 from fetch.query import build_sample, deliver_all, load_track_model
 
 TINY_MODEL_PATH = Path(__file__).parent / "fixtures" / "tiny_model.json"

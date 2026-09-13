@@ -16,7 +16,7 @@ import typer
 from rich.console import Console
 
 from .check import CHUNK_RE
-from .config import DEFAULT_OUTPUT_DIR
+from core.config import DEFAULT_OUTPUT_DIR
 
 app = typer.Typer()
 console = Console()

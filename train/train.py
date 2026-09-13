@@ -4,7 +4,7 @@ from typing import Optional
 
 import typer
 
-from fetch.config import DEFAULT_CONFIG_FILE, DEFAULT_OUTPUT_DIR
+from core.config import DEFAULT_CONFIG_FILE, DEFAULT_OUTPUT_DIR, DEFAULT_VETO_MODEL_PATH
 
 app = typer.Typer()
 
@@ -28,7 +28,7 @@ def train(
         "defaults to the fetch default output dir)",
     ),
     output: Path = typer.Option(
-        Path("veto_bdt_xgb.json"),
+        DEFAULT_VETO_MODEL_PATH,
         "--output",
         "-o",
         help="Path to save the trained model (XGBoost JSON format)",
@@ -40,7 +40,7 @@ def train(
         exists=True,
         help="YAML config to read background_xsec/luminosity_fb from, for "
         "cross-section-weighting background training rows across JZ slices "
-        "(defaults to fetch/samples.yaml)",
+        "(defaults to core/samples.yaml)",
     ),
     plot_dir: Optional[Path] = typer.Option(
         None,
@@ -85,7 +85,7 @@ def train(
 ):
     set_logging(verbosity)
 
-    from fetch.config import load_config
+    from core.config import load_config
 
     from .training import train as run_train
 

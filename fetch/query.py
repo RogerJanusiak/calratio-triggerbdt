@@ -17,7 +17,7 @@ from func_adl_servicex_xaodr25.xAOD.trackparticle_v1 import TrackParticle_v1
 from func_adl_servicex_xaodr25.xAOD.truthparticle_v1 import TruthParticle_v1
 from func_adl_servicex_xaodr25.xAOD.vertex_v1 import Vertex_v1
 
-from .config import DatasetInfo, FetchConfig
+from core.config import DatasetInfo, FetchConfig
 
 def load_track_model(model_path) -> xgb.Booster:
     logging.info(f"Loading track-pileup model from {model_path}")

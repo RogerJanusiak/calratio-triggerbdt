@@ -12,7 +12,7 @@ Usage:
     rjbdt fetch --config samples.yaml --max-events 2000 --num-files 1 -vv
     rjbdt fetch --no-report
 
-If no config file is given, defaults to fetch/samples.yaml.
+If no config file is given, defaults to core/samples.yaml.
 """
 
 import logging
@@ -32,7 +32,7 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 
-from .config import DEFAULT_CONFIG_FILE
+from core.config import DEFAULT_CONFIG_FILE
 
 app = typer.Typer()
 console = Console()
@@ -131,7 +131,7 @@ def fetch(
         "-c",
         exists=True,
         help="YAML config listing the signal/background datasets "
-        "(defaults to fetch/samples.yaml)",
+        "(defaults to core/samples.yaml)",
     ),
     output_dir: Optional[Path] = typer.Option(
         None, "--output-dir", "-d", help="Override output_dir from the config"
@@ -181,7 +181,7 @@ def fetch(
     )
     console.print()
 
-    from .config import build_fetch_plan, jz_index, load_config, validate_output_dir
+    from core.config import build_fetch_plan, jz_index, load_config, validate_output_dir
     from .query import load_track_model
 
     console.rule("[1/6] Load configuration", style=STEP_STYLE)

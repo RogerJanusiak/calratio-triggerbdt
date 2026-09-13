@@ -1,7 +1,8 @@
 import pandas as pd
 import pytest
 
-from train.training import LABEL, compute_training_weights
+from core.features import LABEL
+from train.training import compute_training_weights
 
 BACKGROUND_XSEC = {
     1: {"cross_section_pb": 0.01, "filter_efficiency": 0.5, "k_factor": 1.0, "sum_of_weights": 10.0},

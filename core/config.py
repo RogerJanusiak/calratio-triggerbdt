@@ -12,6 +12,7 @@ import yaml
 DEFAULT_MODEL_PATH = Path("/Users/rogerjanusiak/Documents/Physics/Trigger/calratioemulation/training/current_models/track_pileup_xgb.json")
 DEFAULT_OUTPUT_DIR = Path("/Users/rogerjanusiak/Documents/Physics/Data/QCDTraining")
 DEFAULT_CONFIG_FILE = Path(__file__).resolve().parent / "samples.yaml"
+DEFAULT_VETO_MODEL_PATH = Path("veto_bdt_xgb.json")  # rjbdt train's own default --output
 
 # Top-level keys load_config handles specially, not plain FetchConfig fields.
 _SPECIAL_KEYS = {"samples", "num_files_overrides", "signal", "background"}
