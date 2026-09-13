@@ -142,10 +142,10 @@ def results(
             progress.advance(task)
 
         if fetch_only:
-            # Just drive the same fetch iter_data uses everywhere else - run_scan
-            # is for scoring, and there's nothing to score here.
-            for _ in queries.iter_data(config, all_events=all_events, on_dataset=on_dataset):
-                pass
+            samples = queries.build_samples(config)
+            delivered = queries.deliver_all(samples, config)
+            for name in delivered:
+                on_dataset(name)
         else:
             scan = run_scan(config, SCORE_CUTS, all_events=all_events, on_dataset=on_dataset)
 
