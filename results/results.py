@@ -25,10 +25,11 @@ from core.config import DEFAULT_CONFIG_FILE, DEFAULT_VETO_MODEL_PATH
 
 app = typer.Typer()
 console = Console()
+STEP_STYLE = "bold cyan"
 
 SCORE_CUTS = np.concatenate([
     np.linspace(0.0, 0.9, 10),
-    np.linspace(0.99, 1.0, 200),
+    np.linspace(0.99, 1.0, 20),
 ])
 
 
@@ -47,8 +48,9 @@ def results(
         help="YAML config listing the signal/background datasets (defaults to core/samples.yaml)",
     ),
     veto_model: Path = typer.Option(
-        DEFAULT_VETO_MODEL_PATH, "--model", "-m", exists=True,
-        help="Trained veto BDT to score (defaults to rjbdt train's own default --output path)",
+        DEFAULT_VETO_MODEL_PATH, "--model", "-m",
+        help="Trained veto BDT to score (defaults to rjbdt train's own default --output path). "
+        "Not required with --fetch-only, since that never touches it",
     ),
     num_files_multiplier: int = typer.Option(
         3, "--num-files-multiplier",
@@ -66,6 +68,12 @@ def results(
         Path("results_report.html"), "--report-path", "-r",
         help="Where to write the results report (self-contained HTML)",
     ),
+    fetch_only: bool = typer.Option(
+        False, "--fetch-only",
+        help="Only submit to ServiceX and download the files, then stop - no scoring, no "
+        "report. Useful for pre-warming the local ServiceX cache before a full run "
+        "(combine with --all-events for the full-scale volume)",
+    ),
     verbosity: int = typer.Option(0, "--verbose", "-v", count=True, help="-v for INFO, -vv for DEBUG"),
 ):
     """Score the veto BDT and the current trigger emulation on held-out data, and write a report."""
@@ -82,15 +90,20 @@ def results(
 
     from dataclasses import replace
 
+    import results.queries as queries
     import results.veto_emulation as veto_emulation
     from core.config import load_config
-    from results.report import build_report_figures, build_summary_rows, render_report
-    from results.scan import run_scan
 
-    veto_emulation.veto_model_path = veto_model
-    veto_emulation._veto_bdt = None  # force a reload from the path just set, in case a prior run cached one
+    if not fetch_only:
+        from results.scan import run_scan
 
-    console.rule("Load configuration", style="bold cyan")
+        if not veto_model.exists():
+            raise typer.BadParameter(f"Trained veto BDT not found: {veto_model}", param_hint="--model")
+
+        veto_emulation.veto_model_path = veto_model
+        veto_emulation._veto_bdt = None  # force a reload from the path just set, in case a prior run cached one
+
+    console.rule("[1/4] Load configuration", style=STEP_STYLE)
     config = load_config(config_file)
     if all_events:
         # None = no cap, so ServiceX resolves every file in each dataset - the
@@ -103,7 +116,11 @@ def results(
             num_files_overrides={d: n * num_files_multiplier for d, n in config.num_files_overrides.items()},
         )
 
-    console.rule("Run scan (ServiceX)", style="bold cyan")
+    console.rule("[2/4] Fetch datasets (ServiceX)", style=STEP_STYLE)
+    # deliver_all() submits and downloads every dataset before iter_data ever
+    # yields the first one, so the very first on_dataset call below is exactly
+    # the moment ServiceX is done and local scoring starts - that's where
+    # step 3 begins.
     progress = Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -113,15 +130,32 @@ def results(
         console=console,
     )
     with progress:
-        task = progress.add_task("Scoring", total=len(config.datasets()))
+        task = progress.add_task("Fetching" if fetch_only else "Scoring", total=len(config.datasets()))
+        started_scoring = False
 
         def on_dataset(name: str) -> None:
+            nonlocal started_scoring
+            if not started_scoring and not fetch_only:
+                console.rule("[3/4] Calculate samples", style=STEP_STYLE)
+                started_scoring = True
             progress.update(task, description=name)
             progress.advance(task)
 
-        scan = run_scan(config, SCORE_CUTS, all_events=all_events, on_dataset=on_dataset)
+        if fetch_only:
+            # Just drive the same fetch iter_data uses everywhere else - run_scan
+            # is for scoring, and there's nothing to score here.
+            for _ in queries.iter_data(config, all_events=all_events, on_dataset=on_dataset):
+                pass
+        else:
+            scan = run_scan(config, SCORE_CUTS, all_events=all_events, on_dataset=on_dataset)
 
-    console.rule("Write report", style="bold cyan")
+    if fetch_only:
+        console.print(f"[green]✓[/green] Fetched {len(config.datasets())} datasets")
+        return
+
+    console.rule("[4/4] Write report", style=STEP_STYLE)
+    from results.report import build_report_figures, build_summary_rows, render_report
+
     figures = build_report_figures(scan, SCORE_CUTS)
     render_report(build_summary_rows(scan), figures, report_path)
     console.print(f"[green]✓[/green] Report written to {report_path.resolve()}")
