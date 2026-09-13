@@ -40,10 +40,13 @@ def run_scan(config: FetchConfig, score_cuts: np.ndarray, all_events: bool = Fal
         scored = veto_emulation.score(rows)
 
         current_trigger_fired = [ak.to_numpy(base["passed"])]
-        veto_fired = [
-            ak.to_numpy(ak.any((scored["jet_pt"] >= JET_PT_CUT) & (scored["bdt_score"] >= cut), axis=1))
-            for cut in score_cuts
-        ]
+
+        # any(jet_pt>=CUT & bdt_score>=cut) over jets == max(bdt_score among
+        # jet_pt>=CUT jets) >= cut, for every cut at once.
+        eligible_score = scored["bdt_score"][scored["jet_pt"] >= JET_PT_CUT]
+        best_score = ak.to_numpy(ak.fill_none(ak.max(eligible_score, axis=1), -np.inf))
+        veto_fired_matrix = best_score[:, None] >= score_cuts[None, :]
+        veto_fired = list(veto_fired_matrix.T)
 
         if is_signal:
             current_trigger_signal.add(weight, current_trigger_fired)

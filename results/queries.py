@@ -2,7 +2,7 @@ from dataclasses import dataclass, replace
 
 import awkward as ak
 import numpy as np
-from servicex import Sample, ServiceXSpec, deliver
+from servicex import Sample
 from servicex import dataset as sx_dataset
 
 from func_adl_servicex_xaodr25 import FADLStream, FuncADLQueryPHYS, cpp_float
@@ -13,6 +13,7 @@ from func_adl_servicex_xaodr25.xAOD.vertex_v1 import Vertex_v1
 
 from core.config import FetchConfig, parse_dataset
 from core.processing import iter_chunks
+from core.query import deliver_all
 
 TEST_EVENT_START = 10_000
 TEST_EVENT_STOP = 20_000
@@ -73,7 +74,7 @@ def dataset_name(index: int, tag: str) -> str:
     return f"{index:04d}_{tag}"
 
 
-def get_spec(config: FetchConfig) -> ServiceXSpec:
+def build_samples(config: FetchConfig) -> list[Sample]:
     samples = []
     for i, (dataset, is_signal) in enumerate(config.datasets(), 1):
         info = parse_dataset(dataset, is_signal)
@@ -84,7 +85,7 @@ def get_spec(config: FetchConfig) -> ServiceXSpec:
                 Query=get_full_query(config.jet_container),
             )
         )
-    return ServiceXSpec(Sample=samples)
+    return samples
 
 
 def iter_data(config: FetchConfig, all_events: bool = False, on_dataset=None):
@@ -100,7 +101,7 @@ def iter_data(config: FetchConfig, all_events: bool = False, on_dataset=None):
     it starts being fetched/scored - for driving a progress bar without this
     module needing to know anything about how one gets displayed.
     """
-    results = deliver(get_spec(config))
+    results = deliver_all(build_samples(config), config)
     read_config = replace(config, max_events=None if all_events else TEST_EVENT_STOP)
 
     for i, (dataset, is_signal) in enumerate(config.datasets(), 1):
