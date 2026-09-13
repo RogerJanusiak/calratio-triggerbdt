@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from fetch.config import (
+from core.config import (
     FetchConfig,
     build_fetch_plan,
     jz_index,

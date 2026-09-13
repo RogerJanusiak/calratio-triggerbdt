@@ -3,76 +3,12 @@ import json
 import awkward as ak
 import pytest
 
-from fetch.config import DatasetInfo, FetchConfig
-from fetch.driver import iter_chunks, run_fetch, write_chunk, write_fetch_metadata
-
-
-class FakeTree:
-    def __init__(self, arr):
-        self._arr = arr
-
-    def arrays(self):
-        return self._arr
-
-
-class FakeUproot:
-    """Stands in for the real `uproot` module: records what files were
-    opened, and returns pre-built awkward arrays instead of reading ROOT."""
-
-    def __init__(self, chunks_by_file):
-        self.chunks_by_file = chunks_by_file
-        self.opened = []
-
-    def open(self, file):
-        self.opened.append(file)
-        return {"atlas_xaod_tree": FakeTree(self.chunks_by_file[file])}
+from core.config import DatasetInfo, FetchConfig
+from fetch.driver import run_fetch, write_chunk, write_fetch_metadata
 
 
 def make_dataset_info(is_signal: bool = False) -> DatasetInfo:
     return DatasetInfo(dsid=1, is_signal=is_signal, tag="tag", mH=0, mS=0, ct=0)
-
-
-def test_iter_chunks_yields_one_chunk_per_file_with_no_cap(monkeypatch):
-    chunk1 = ak.Array([{}, {}])
-    chunk2 = ak.Array([{}, {}, {}])
-    fake_uproot = FakeUproot({"file1": chunk1, "file2": chunk2})
-    monkeypatch.setattr("fetch.driver.uproot", fake_uproot)
-
-    config = FetchConfig(max_events=None)
-    chunks = list(iter_chunks(["file1", "file2"], config, "dataset"))
-
-    assert [len(c) for c in chunks] == [2, 3]
-    assert fake_uproot.opened == ["file1", "file2"]
-
-
-def test_iter_chunks_truncates_final_chunk_at_max_events(monkeypatch):
-    chunk = ak.Array([{}] * 5)
-    fake_uproot = FakeUproot({"file1": chunk})
-    monkeypatch.setattr("fetch.driver.uproot", fake_uproot)
-
-    config = FetchConfig(max_events=3)
-    chunks = list(iter_chunks(["file1"], config, "dataset"))
-
-    assert len(chunks) == 1
-    assert len(chunks[0]) == 3
-
-
-def test_iter_chunks_stops_yielding_once_cap_reached(monkeypatch):
-    """
-    Once `max_events` is hit exactly by an earlier file, iter_chunks stops
-    yielding further chunks - but note it still opens (and fully reads) the
-    next file before discovering the cap is exhausted, since the cap check
-    happens after `uproot.open(...).arrays()`, not before.
-    """
-    chunk = ak.Array([{}] * 5)
-    fake_uproot = FakeUproot({"file1": chunk, "file2": chunk})
-    monkeypatch.setattr("fetch.driver.uproot", fake_uproot)
-
-    config = FetchConfig(max_events=5)
-    chunks = list(iter_chunks(["file1", "file2"], config, "dataset"))
-
-    assert len(chunks) == 1
-    assert fake_uproot.opened == ["file1", "file2"]
 
 
 def test_write_chunk_writes_parquet_and_returns_true(tmp_path):

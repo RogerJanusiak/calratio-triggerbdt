@@ -1,7 +1,7 @@
 import awkward as ak
 import pytest
 
-from fetch.weighting import cross_section_weight
+from core.weighting import cross_section_weight
 
 
 def test_cross_section_weight_applies_per_dsid_normalization():

@@ -45,3 +45,28 @@ def cross_section_weight(
         mask = dsid == one_dsid
         out[mask] = weight[mask] * norm
     return out
+
+
+def per_dsid_normalized_weight(rows: ak.Array) -> np.ndarray:
+    """mcEventWeight normalized per dsid to sum to 1.
+
+    The convention already established for pooling signal benchmark points
+    (training/veto_training/training.py, README.md#weighting): the ~44
+    signal points' absolute mcEventWeight scales differ from each other by
+    up to ~19 orders of magnitude, so pooling raw mcEventWeight across
+    multiple dsids would let one benchmark point dominate. Normalizing each
+    dsid's weight to its own sum first keeps every point's real internal
+    event structure while giving every point equal total say once combined.
+    Only matters when pooling multiple dsids together - a single dataset's
+    own histogram is unaffected by this vs. raw mcEventWeight, since
+    dividing every weight by the same constant doesn't change a
+    density-normalized histogram's shape.
+    """
+    dsid = ak.to_numpy(rows["dsid"])
+    weight = ak.to_numpy(rows["mcEventWeight"])
+    out = np.zeros_like(weight, dtype=float)
+    for one_dsid in np.unique(dsid):
+        mask = dsid == one_dsid
+        total = weight[mask].sum()
+        out[mask] = weight[mask] / total if total != 0 else 0.0
+    return out

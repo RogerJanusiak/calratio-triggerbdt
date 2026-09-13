@@ -4,7 +4,7 @@ import logging
 
 from typer.testing import CliRunner
 
-from fetch.config import DatasetInfo, FetchConfig, PlanItem
+from core.config import DatasetInfo, FetchConfig, PlanItem
 from fetch.fetch import app, fetch, run_plan, set_logging
 
 runner = CliRunner()
@@ -38,15 +38,15 @@ def test_fetch_applies_cli_overrides_onto_config(monkeypatch, tmp_path):
     base_config = FetchConfig(signal=["sig1"], background=["bkg1"], track_model=track_model)
     captured = {}
 
-    monkeypatch.setattr("fetch.config.load_config", lambda path: base_config)
-    monkeypatch.setattr("fetch.config.validate_output_dir", lambda output_dir: None)
+    monkeypatch.setattr("core.config.load_config", lambda path: base_config)
+    monkeypatch.setattr("core.config.validate_output_dir", lambda output_dir: None)
     monkeypatch.setattr("fetch.query.load_track_model", lambda path: object())
 
     def fake_build_fetch_plan(datasets, config):
         captured["config"] = config
         return [], 0
 
-    monkeypatch.setattr("fetch.config.build_fetch_plan", fake_build_fetch_plan)
+    monkeypatch.setattr("core.config.build_fetch_plan", fake_build_fetch_plan)
     monkeypatch.setattr("fetch.fetch.run_plan", lambda plan, n_total, config, model: (0, 0, 0))
 
     result = runner.invoke(
@@ -70,10 +70,10 @@ def test_fetch_writes_check_report_by_default(monkeypatch, tmp_path):
     base_config = FetchConfig(signal=["sig1"], background=["bkg1"], track_model=track_model)
     captured = {}
 
-    monkeypatch.setattr("fetch.config.load_config", lambda path: base_config)
-    monkeypatch.setattr("fetch.config.validate_output_dir", lambda output_dir: None)
+    monkeypatch.setattr("core.config.load_config", lambda path: base_config)
+    monkeypatch.setattr("core.config.validate_output_dir", lambda output_dir: None)
     monkeypatch.setattr("fetch.query.load_track_model", lambda path: object())
-    monkeypatch.setattr("fetch.config.build_fetch_plan", lambda datasets, config: ([], 0))
+    monkeypatch.setattr("core.config.build_fetch_plan", lambda datasets, config: ([], 0))
     monkeypatch.setattr("fetch.fetch.run_plan", lambda plan, n_total, config, model: (0, 0, 0))
     monkeypatch.setattr(
         "fetch.check.write_check_report",
@@ -98,10 +98,10 @@ def test_fetch_no_report_flag_skips_report(monkeypatch, tmp_path):
     track_model.touch()
     base_config = FetchConfig(signal=["sig1"], background=["bkg1"], track_model=track_model)
 
-    monkeypatch.setattr("fetch.config.load_config", lambda path: base_config)
-    monkeypatch.setattr("fetch.config.validate_output_dir", lambda output_dir: None)
+    monkeypatch.setattr("core.config.load_config", lambda path: base_config)
+    monkeypatch.setattr("core.config.validate_output_dir", lambda output_dir: None)
     monkeypatch.setattr("fetch.query.load_track_model", lambda path: object())
-    monkeypatch.setattr("fetch.config.build_fetch_plan", lambda datasets, config: ([], 0))
+    monkeypatch.setattr("core.config.build_fetch_plan", lambda datasets, config: ([], 0))
     monkeypatch.setattr("fetch.fetch.run_plan", lambda plan, n_total, config, model: (0, 0, 0))
 
     def fail_if_called(*args, **kwargs):
@@ -117,8 +117,8 @@ def test_fetch_no_report_flag_skips_report(monkeypatch, tmp_path):
 def test_fetch_raises_when_only_matches_no_datasets(monkeypatch):
     base_config = FetchConfig(signal=["sig1"], background=["bkg1"])
 
-    monkeypatch.setattr("fetch.config.load_config", lambda path: base_config)
-    monkeypatch.setattr("fetch.config.validate_output_dir", lambda output_dir: None)
+    monkeypatch.setattr("core.config.load_config", lambda path: base_config)
+    monkeypatch.setattr("core.config.validate_output_dir", lambda output_dir: None)
 
     result = runner.invoke(app, ["--only", "no-such-dataset"])
 
@@ -136,15 +136,15 @@ def test_fetch_skips_low_jz_background_by_default(monkeypatch, tmp_path):
     )
     captured = {}
 
-    monkeypatch.setattr("fetch.config.load_config", lambda path: base_config)
-    monkeypatch.setattr("fetch.config.validate_output_dir", lambda output_dir: None)
+    monkeypatch.setattr("core.config.load_config", lambda path: base_config)
+    monkeypatch.setattr("core.config.validate_output_dir", lambda output_dir: None)
     monkeypatch.setattr("fetch.query.load_track_model", lambda path: object())
 
     def fake_build_fetch_plan(datasets, config):
         captured["datasets"] = datasets
         return [], 0
 
-    monkeypatch.setattr("fetch.config.build_fetch_plan", fake_build_fetch_plan)
+    monkeypatch.setattr("core.config.build_fetch_plan", fake_build_fetch_plan)
     monkeypatch.setattr("fetch.fetch.run_plan", lambda plan, n_total, config, model: (0, 0, 0))
 
     result = runner.invoke(app, ["--output-dir", str(tmp_path)])
@@ -166,15 +166,15 @@ def test_fetch_all_jz_flag_includes_low_jz_background(monkeypatch, tmp_path):
     )
     captured = {}
 
-    monkeypatch.setattr("fetch.config.load_config", lambda path: base_config)
-    monkeypatch.setattr("fetch.config.validate_output_dir", lambda output_dir: None)
+    monkeypatch.setattr("core.config.load_config", lambda path: base_config)
+    monkeypatch.setattr("core.config.validate_output_dir", lambda output_dir: None)
     monkeypatch.setattr("fetch.query.load_track_model", lambda path: object())
 
     def fake_build_fetch_plan(datasets, config):
         captured["datasets"] = datasets
         return [], 0
 
-    monkeypatch.setattr("fetch.config.build_fetch_plan", fake_build_fetch_plan)
+    monkeypatch.setattr("core.config.build_fetch_plan", fake_build_fetch_plan)
     monkeypatch.setattr("fetch.fetch.run_plan", lambda plan, n_total, config, model: (0, 0, 0))
 
     result = runner.invoke(app, ["--output-dir", str(tmp_path), "--all-jz"])
@@ -195,15 +195,15 @@ def test_fetch_only_flag_bypasses_default_low_jz_filter(monkeypatch, tmp_path):
     )
     captured = {}
 
-    monkeypatch.setattr("fetch.config.load_config", lambda path: base_config)
-    monkeypatch.setattr("fetch.config.validate_output_dir", lambda output_dir: None)
+    monkeypatch.setattr("core.config.load_config", lambda path: base_config)
+    monkeypatch.setattr("core.config.validate_output_dir", lambda output_dir: None)
     monkeypatch.setattr("fetch.query.load_track_model", lambda path: object())
 
     def fake_build_fetch_plan(datasets, config):
         captured["datasets"] = datasets
         return [], 0
 
-    monkeypatch.setattr("fetch.config.build_fetch_plan", fake_build_fetch_plan)
+    monkeypatch.setattr("core.config.build_fetch_plan", fake_build_fetch_plan)
     monkeypatch.setattr("fetch.fetch.run_plan", lambda plan, n_total, config, model: (0, 0, 0))
 
     result = runner.invoke(app, ["--output-dir", str(tmp_path), "--only", "JZ0"])

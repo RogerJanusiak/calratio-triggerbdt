@@ -3,31 +3,13 @@ import logging
 from typing import Optional
 
 import awkward as ak
-import uproot
 import xgboost as xgb
 
-from fetch.config import DatasetInfo, FetchConfig
+from core.config import DatasetInfo, FetchConfig
+from core.processing import iter_chunks
 from fetch.processing import chunk_weight_sum, transform_to_training
 from fetch.query import load_track_model
 
-
-def iter_chunks(files, config: FetchConfig, dataset: str):
-    """Stream raw per-event chunks from one dataset's already-delivered files."""
-    max_events = config.max_events
-    seen = 0
-    for file in files:
-        chunk = uproot.open(file)["atlas_xaod_tree"].arrays()  # type: ignore
-        if max_events is not None:
-            remaining = max_events - seen
-            if remaining <= 0:
-                break
-            if len(chunk) > remaining:
-                chunk = chunk[:remaining]
-        seen += len(chunk)
-        yield chunk
-
-    logging.info(f"Read {seen:,} events from {dataset}")
-    
 
 def write_chunk(data_queue: list, output: str, file_index: int) -> bool:
     """

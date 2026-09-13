@@ -12,7 +12,8 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
-from fetch.weighting import cross_section_weight
+from core.features import FEATURES, LABEL
+from core.weighting import cross_section_weight
 
 logger = logging.getLogger(__name__)
 
@@ -37,11 +38,6 @@ class _Tee(io.TextIOBase):
         for stream in self._streams:
             stream.flush()
 
-FEATURES = [
-    "jet_pt", "jet_eta", "jet_timing", "jet_width", "jet_emf",
-    "n_tracks", "min_track_score", "max_track_score", "mean_track_score", "min_track_dr",
-]
-LABEL = "signal"
 VAL_FRAC = 0.2
 SAMPLE_SIZE = 2_000_000
 RANDOM_STATE = 42

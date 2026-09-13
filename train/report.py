@@ -29,7 +29,7 @@ import numpy as np
 import xgboost as xgb
 from matplotlib.figure import Figure
 
-from fetch.check import HTML_STYLE, figure_to_data_uri
+from core.report import HTML_STYLE, figure_to_data_uri
 
 SIGNAL_COLOR = "#DD8452"
 BACKGROUND_COLOR = "#4C72B0"

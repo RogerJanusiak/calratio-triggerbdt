@@ -9,6 +9,7 @@ requires-python = ">=3.10"
 dependencies = [
     "typer",
     "servicex",
+    "servicex_analysis_utils",
     "func_adl_servicex_xaodr25",
     "uproot",
     "awkward",
@@ -30,7 +31,7 @@ dev = ["pytest", "scipy"]
 rjbdt = "rjbdt:app"
 
 [tool.setuptools]
-packages = ["fetch", "train"]
+packages = ["core", "fetch", "train", "results"]
 py-modules = ["rjbdt"]
 
 [tool.pytest.ini_options]

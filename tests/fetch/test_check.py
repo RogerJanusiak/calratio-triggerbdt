@@ -13,7 +13,7 @@ from fetch.check import (
     summarize_dataset,
     write_check_report,
 )
-from fetch.config import DatasetInfo, FetchConfig
+from core.config import DatasetInfo, FetchConfig
 from fetch.driver import write_chunk, write_fetch_metadata
 from fetch.processing import transform_to_training
 
