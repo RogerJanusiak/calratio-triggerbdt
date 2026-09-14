@@ -55,7 +55,7 @@ def build_query(config: FetchConfig, is_signal: bool):
             ),
             primary_vertices=e.Vertices("PrimaryVertices"),
         )
-    ).Where(lambda e: e.jets.Count() > 0)
+    )
 
     if is_signal:
         return query_preselection.Select(

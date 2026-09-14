@@ -15,20 +15,20 @@ from rjbdt import app
 runner = CliRunner()
 
 
-def test_fetch_forwards_all_jz_flag_to_run_fetch():
+def test_fetch_forwards_only_flag_to_run_fetch():
     with patch("rjbdt.run_fetch") as mock_run_fetch:
-        result = runner.invoke(app, ["fetch", "--all-jz"])
+        result = runner.invoke(app, ["fetch", "--only", "JZ4"])
 
     assert result.exit_code == 0, result.output
-    assert mock_run_fetch.call_args.kwargs["all_jz"] is True
+    assert mock_run_fetch.call_args.kwargs["only"] == "JZ4"
 
 
-def test_fetch_all_jz_defaults_to_false():
+def test_fetch_only_defaults_to_none():
     with patch("rjbdt.run_fetch") as mock_run_fetch:
         result = runner.invoke(app, ["fetch"])
 
     assert result.exit_code == 0, result.output
-    assert mock_run_fetch.call_args.kwargs["all_jz"] is False
+    assert mock_run_fetch.call_args.kwargs["only"] is None
 
 
 def test_fetch_clear_subcommand_does_not_trigger_a_fetch(tmp_path):

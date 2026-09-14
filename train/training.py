@@ -13,7 +13,7 @@ import pandas as pd
 import xgboost as xgb
 
 from core.features import FEATURES, LABEL
-from core.weighting import cross_section_weight
+from core.weighting import cross_section_weight, sum_of_weights_from_fetch_output, with_sum_of_weights
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +255,7 @@ def _run_training(
     this in stdout/log capture without the report-building code (which logs
     its own "written to" messages after the fact) getting captured too."""
     df = load_data(input_dir, apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut)
+    background_xsec = with_sum_of_weights(background_xsec, sum_of_weights_from_fetch_output(input_dir))
 
     df["weight"] = compute_training_weights(
         df, background_xsec, luminosity_fb, weight_background=weight_background

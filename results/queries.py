@@ -18,6 +18,9 @@ from core.query import deliver_all
 TEST_EVENT_START = 10_000
 TEST_EVENT_STOP = 20_000
 
+MIN_JET_PT_GEV = 30.0
+TRACK_JET_DR_CUT = 0.41
+
 
 @dataclass
 class TopLevelEvent:
@@ -32,11 +35,27 @@ def get_full_query(jet_container: str = "AntiKt4EMTopoJets"):
     query_preselection = query.Select(
         lambda e: TopLevelEvent(
             event_info=e.EventInfo("EventInfo"),
-            jets=e.Jets(jet_container, calibrate=False),
+            jets=e.Jets(jet_container, calibrate=False).Where(
+                lambda j: j.pt() / 1000.0 >= MIN_JET_PT_GEV
+            ),
             tracks=e.TrackParticles("InDetTrackParticles", calibrate=False),
             primary_vertices=e.Vertices("PrimaryVertices"),
         )
-    ).Where(lambda e: e.jets.Count() > 0)
+    )
+
+    query_preselection = query_preselection.Select(
+        lambda e: TopLevelEvent(
+            event_info=e.event_info,
+            jets=e.jets,
+            tracks=e.tracks.Where(
+                lambda t: e.jets.Where(
+                    lambda j: j.p4().DeltaR(t.p4(), False) < TRACK_JET_DR_CUT
+                ).Count()
+                > 0
+            ),
+            primary_vertices=e.primary_vertices,
+        )
+    )
 
     return query_preselection.Select(
         lambda e: {
@@ -88,6 +107,29 @@ def build_samples(config: FetchConfig) -> list[Sample]:
     return samples
 
 
+def held_out_read_config(config: FetchConfig, all_events: bool) -> FetchConfig:
+    """FetchConfig to read files under: uncapped for --all-events, capped at
+    TEST_EVENT_STOP otherwise, so file reads stop once the window is filled."""
+    return replace(config, max_events=None if all_events else TEST_EVENT_STOP)
+
+
+def read_dataset_rows(files, read_config: FetchConfig, dataset: str, all_events: bool):
+    """Read+window one dataset's already-delivered files into a single events
+    array, or None if none of them fall in the held-out window."""
+    chunks = []
+    event_offset = 0
+    for chunk in iter_chunks(files, read_config, dataset):
+        event_idx = event_offset + np.arange(len(chunk))
+        if all_events:
+            keep = event_idx >= TEST_EVENT_START
+        else:
+            keep = (event_idx >= TEST_EVENT_START) & (event_idx < TEST_EVENT_STOP)
+        if np.any(keep):
+            chunks.append(chunk[keep])
+        event_offset += len(chunk)
+    return ak.concatenate(chunks) if chunks else None
+
+
 def iter_data(config: FetchConfig, all_events: bool = False, on_dataset=None):
     """Yield (is_signal, rows) per dataset.
 
@@ -102,7 +144,7 @@ def iter_data(config: FetchConfig, all_events: bool = False, on_dataset=None):
     module needing to know anything about how one gets displayed.
     """
     results = deliver_all(build_samples(config), config)
-    read_config = replace(config, max_events=None if all_events else TEST_EVENT_STOP)
+    read_config = held_out_read_config(config, all_events)
 
     for i, (dataset, is_signal) in enumerate(config.datasets(), 1):
         info = parse_dataset(dataset, is_signal)
@@ -110,28 +152,15 @@ def iter_data(config: FetchConfig, all_events: bool = False, on_dataset=None):
         if on_dataset is not None:
             on_dataset(name)
         try:
-            files = results[name]
-
-            chunks = []
-            event_offset = 0
-            for chunk in iter_chunks(files, read_config, dataset):
-                event_idx = event_offset + np.arange(len(chunk))
-                if all_events:
-                    keep = event_idx >= TEST_EVENT_START
-                else:
-                    keep = (event_idx >= TEST_EVENT_START) & (event_idx < TEST_EVENT_STOP)
-                if np.any(keep):
-                    chunks.append(chunk[keep])
-                event_offset += len(chunk)
+            rows = read_dataset_rows(results[name], read_config, dataset, all_events)
         except Exception as exc:
             print(f"skipping {name}: {exc}")
             continue
 
-        if not chunks:
+        if rows is None:
             print(f"skipping {name}: no events{'' if all_events else ' in the test window'}")
             continue
 
-        rows = ak.concatenate(chunks)
         rows = ak.with_field(rows, info.dsid, "dsid")
         rows = ak.with_field(rows, info.tag, "tag")
         yield is_signal, rows

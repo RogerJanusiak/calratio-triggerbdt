@@ -38,7 +38,12 @@ import matplotlib.pyplot as plt  # noqa: E402 - backend must be set before this 
 from matplotlib.figure import Figure  # noqa: E402
 
 from core.report import HTML_STYLE, build_background_pt_figure, figure_to_data_uri  # noqa: E402
-from core.weighting import cross_section_weight, per_dsid_normalized_weight  # noqa: E402
+from core.weighting import (  # noqa: E402
+    cross_section_weight,
+    per_dsid_normalized_weight,
+    sum_of_weights_from_fetch_output,
+    with_sum_of_weights,
+)
 
 console = Console()
 
@@ -289,12 +294,27 @@ def _add_histogram_figures(
         figures[f"{field_name} (log y)"] = build_histogram_figure(field_name, series, y_log=True)
 
 
+def _leading_jet_rows(rows: ak.Array) -> ak.Array:
+    """The highest-pt jet row of each event, with events keyed by (dsid,
+    runNumber, eventNumber) - event_idx alone repeats across datasets that
+    share a dsid (e.g. different MC campaigns)."""
+    dsid = ak.to_numpy(rows["dsid"])
+    run = ak.to_numpy(rows["runNumber"])
+    event = ak.to_numpy(rows["eventNumber"])
+    order = np.lexsort((-ak.to_numpy(rows["jet_pt"]), event, run, dsid))
+    dsid, run, event = dsid[order], run[order], event[order]
+    first = np.ones(len(order), dtype=bool)
+    first[1:] = (dsid[1:] != dsid[:-1]) | (run[1:] != run[:-1]) | (event[1:] != event[:-1])
+    return rows[order[first]]
+
+
 def _filtered_background_pt_by_tag(
-    rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
+    rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0, leading_only: bool = False
 ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """Background jet_pt/cross-section weight, finite and pt>0 only, grouped
     by JZ tag - so the stacked background jet_pt figure can show each
-    slice's contribution rather than just the pooled total."""
+    slice's contribution rather than just the pooled total. With
+    `leading_only`, each event contributes only its leading jet."""
     if len(rows) == 0:
         return {}
 
@@ -302,6 +322,8 @@ def _filtered_background_pt_by_tag(
     bg = rows[~signal_mask]
     if len(bg) == 0:
         return {}
+    if leading_only:
+        bg = _leading_jet_rows(bg)
 
     pt = ak.to_numpy(bg["jet_pt"])
     weight = cross_section_weight(bg, background_xsec, luminosity_fb)
@@ -367,6 +389,24 @@ def render_background_pt_figures(
             )
 
     return figures
+
+
+def render_leading_background_pt_figure(
+    rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0, n_bins: int = 150
+) -> Optional[Figure]:
+    """Log-log cross-section-weighted leading jet_pt, stacked by JZ dataset.
+
+    One entry per event, so each slice should sit mostly inside its own
+    truth pt-hat range and hand off cleanly to the next - the standard check
+    that the JZ slices stitch together. Unlike the every-jet figures, the
+    soft subleading/pileup jets every event carries don't pile up at low pt.
+    """
+    pt_by_tag = _filtered_background_pt_by_tag(rows, background_xsec, luminosity_fb, leading_only=True)
+    if not pt_by_tag:
+        return None
+    return build_background_pt_figure(
+        pt_by_tag, x_log=True, y_log=True, n_bins=n_bins, xlabel="leading jet_pt [GeV]"
+    )
 
 
 def render_dataset_figures(rows: ak.Array, label: str, color: str) -> dict[str, Figure]:
@@ -590,6 +630,9 @@ def render_html_report(
                 ).items()
             },
         }
+        leading_pt_figure = render_leading_background_pt_figure(aggregate_rows, background_xsec, luminosity_fb)
+        if leading_pt_figure is not None:
+            aggregate_figures["background leading jet_pt (x log y log)"] = leading_pt_figure
         panels.append(_panel_html("all", "All datasets", aggregate_summary, aggregate_figures))
         progress.advance(task)
 
@@ -699,6 +742,7 @@ def write_check_report(
     stems = discover_dataset_stems(output_dir)
     if not stems:
         return None
+    background_xsec = with_sum_of_weights(background_xsec, sum_of_weights_from_fetch_output(output_dir))
 
     dataset_summaries: list[DatasetSummary] = []
     dataset_rows: list[ak.Array] = []

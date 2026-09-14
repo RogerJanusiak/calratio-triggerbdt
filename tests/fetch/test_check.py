@@ -6,10 +6,12 @@ import pytest
 import xgboost as xgb
 
 from fetch.check import (
+    _filtered_background_pt_by_tag,
     derive_histogram_arrays,
     discover_dataset_stems,
     load_dataset,
     render_background_pt_figures,
+    render_leading_background_pt_figure,
     summarize_dataset,
     write_check_report,
 )
@@ -275,11 +277,12 @@ def test_write_check_report_writes_report_with_dataset_and_aggregate_sections(tm
     # variants on the "All datasets" panel only - the 4 axis-scale variants
     # plus the excl-JZ0 variant (this fixture's only background tag is JZ2,
     # so excluding JZ0 alone still leaves something to plot, but excluding
-    # JZ0-2 together leaves nothing, so that 6th variant is skipped). The
-    # CalRatio cut-region panel contributes 0: make_rows' jet_emf (0.04-0.05)
-    # passes the cut for every fixture jet, so nothing fails it and that
-    # panel renders its "no plots" placeholder instead.
-    assert document.count("data:image/png;base64,") == 14 + 5 + 2 * 14
+    # JZ0-2 together leaves nothing, so that 6th variant is skipped), plus 1
+    # leading-jet background-pt figure. The CalRatio cut-region panel
+    # contributes 0: make_rows' jet_emf (0.04-0.05) passes the cut for every
+    # fixture jet, so nothing fails it and that panel renders its "no plots"
+    # placeholder instead.
+    assert document.count("data:image/png;base64,") == 14 + 5 + 1 + 2 * 14
 
 
 def test_write_check_report_returns_none_when_no_datasets_found(tmp_path):
@@ -300,3 +303,40 @@ def test_write_check_report_reports_warnings_found(tmp_path):
 
     assert n_datasets == 2
     assert n_warnings == 1
+
+
+# --------------------------------------------------- leading-jet background pt
+
+
+def make_multi_jet_background_rows() -> ak.Array:
+    """Two JZ4 events sharing an eventNumber but differing in runNumber, plus one JZ1 event."""
+    return ak.Array(
+        {
+            "signal": [0, 0, 0, 0, 0, 1],
+            "jet_pt": [40.0, 300.0, 120.0, 90.0, 25.0, 999.0],
+            "mcEventWeight": [2.0, 2.0, 3.0, 3.0, 5.0, 1.0],
+            "dsid": [801169, 801169, 801169, 801169, 801166, 801166],
+            "runNumber": [1, 1, 2, 2, 1, 1],
+            "eventNumber": [7, 7, 7, 7, 8, 8],
+            "tag": ["JZ4", "JZ4", "JZ4", "JZ4", "JZ1", "JZ1"],
+        }
+    )
+
+
+def test_leading_only_keeps_one_highest_pt_background_jet_per_event():
+    pt_by_tag = _filtered_background_pt_by_tag(make_multi_jet_background_rows(), BACKGROUND_XSEC, leading_only=True)
+
+    jz4_pt, jz4_weight = pt_by_tag["JZ4"]
+    assert sorted(zip(jz4_pt.tolist(), jz4_weight.tolist())) == [(120.0, 3.0), (300.0, 2.0)]
+    assert pt_by_tag["JZ1"][0].tolist() == [25.0]  # the 999 GeV signal jet is ignored
+
+
+def test_render_leading_background_pt_figure_labels_leading_jet_axis():
+    fig = render_leading_background_pt_figure(make_multi_jet_background_rows(), BACKGROUND_XSEC)
+
+    assert fig.axes[0].get_xlabel() == "leading jet_pt [GeV]"
+
+
+def test_render_leading_background_pt_figure_none_without_background():
+    rows = make_multi_jet_background_rows()
+    assert render_leading_background_pt_figure(rows[ak.to_numpy(rows["signal"]) == 1], BACKGROUND_XSEC) is None
