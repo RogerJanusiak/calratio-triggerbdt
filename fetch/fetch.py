@@ -39,8 +39,6 @@ console = Console()
 
 STEP_STYLE = "bold cyan"
 
-MIN_BACKGROUND_JZ = 3
-
 
 def run_plan(plan, n_total: int, config, model) -> tuple[int, int, int]:
     """
@@ -147,12 +145,6 @@ def fetch(
         "--only",
         help="Only fetch datasets whose DID contains this substring (e.g. 'JZ4')",
     ),
-    all_jz: bool = typer.Option(
-        False,
-        "--all-jz",
-        help=f"Also fetch JZ0-JZ{MIN_BACKGROUND_JZ - 1} (skipped by default - "
-        "see samples.yaml's background_xsec for why)",
-    ),
     report_path: Path = typer.Option(
         Path("fetch_check_report.html"),
         "--report-path",
@@ -181,7 +173,7 @@ def fetch(
     )
     console.print()
 
-    from core.config import build_fetch_plan, jz_index, load_config, validate_output_dir
+    from core.config import build_fetch_plan, load_config, validate_output_dir
     from .query import load_track_model
 
     console.rule("[1/6] Load configuration", style=STEP_STYLE)
@@ -198,18 +190,10 @@ def fetch(
     validate_output_dir(config.output_dir)
 
     datasets = config.datasets()
-    n_low_jz_skipped = 0
     if only:
         datasets = [(d, s) for d, s in datasets if only in d]
         if not datasets:
             raise ValueError(f"--only '{only}' matched no datasets in the config")
-    elif not all_jz:
-        kept = [
-            (d, s) for d, s in datasets
-            if s or (jz_index(d) or 0) >= MIN_BACKGROUND_JZ
-        ]
-        n_low_jz_skipped = len(datasets) - len(kept)
-        datasets = kept
 
     if not config.track_model.exists():
         raise FileNotFoundError(f"Track-pileup model not found: {config.track_model}")
@@ -223,11 +207,6 @@ def fetch(
         f"Track model:  {config.track_model.name}\n"
         f"Limits:       num_files={config.num_files}, max_events={config.max_events}"
     )
-    if n_low_jz_skipped:
-        summary += (
-            f"\n[dim]Skipped {n_low_jz_skipped} JZ0-JZ{MIN_BACKGROUND_JZ - 1} dataset(s) "
-            "(pass --all-jz to include them)[/dim]"
-        )
     console.print(Panel(summary, title="Run configuration", border_style="cyan", expand=False))
 
     console.rule("[2/6] Load track-pileup model", style=STEP_STYLE)

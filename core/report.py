@@ -31,7 +31,8 @@ LINEAR_X_MAX_PT = 200.0  # linear-x variants zoom into this range - see docstrin
 
 
 def build_background_pt_figure(
-    pt_by_tag: dict[str, tuple[np.ndarray, np.ndarray]], x_log: bool, y_log: bool, n_bins: int
+    pt_by_tag: dict[str, tuple[np.ndarray, np.ndarray]], x_log: bool, y_log: bool, n_bins: int,
+    xlabel: str = "jet_pt [GeV]",
 ) -> Figure:
     """One axis-scale variant of the background jet_pt histogram figure,
     stacked by JZ tag so each slice's contribution to the pooled spectrum is
@@ -85,7 +86,7 @@ def build_background_pt_figure(
         ax.set_xlim(0.0, LINEAR_X_MAX_PT)
     if y_log:
         ax.set_yscale("log")
-    ax.set_xlabel("jet_pt [GeV]")
+    ax.set_xlabel(xlabel)
     ax.set_ylabel(r"$\Sigma$ mcEventWeight / bin")
     ax.set_title(f"x {'log' if x_log else 'linear'}, y {'log' if y_log else 'linear'}")
     ax.legend(fontsize=7, ncol=3)

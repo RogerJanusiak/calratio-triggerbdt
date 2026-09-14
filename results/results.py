@@ -74,6 +74,10 @@ def results(
         "report. Useful for pre-warming the local ServiceX cache before a full run "
         "(combine with --all-events for the full-scale volume)",
     ),
+    workers: Optional[int] = typer.Option(
+        None, "--workers", "-j",
+        help="Parallel worker processes for scoring datasets (defaults to one per CPU core)",
+    ),
     verbosity: int = typer.Option(0, "--verbose", "-v", count=True, help="-v for INFO, -vv for DEBUG"),
 ):
     """Score the veto BDT and the current trigger emulation on held-out data, and write a report."""
@@ -117,10 +121,16 @@ def results(
         )
 
     console.rule("[2/4] Fetch datasets (ServiceX)", style=STEP_STYLE)
-    # deliver_all() submits and downloads every dataset before iter_data ever
-    # yields the first one, so the very first on_dataset call below is exactly
-    # the moment ServiceX is done and local scoring starts - that's where
-    # step 3 begins.
+    # Submit and download every dataset here, before any progress bar of our
+    # own opens - deliver_all() renders its own Transform/Download bars,
+    # which don't nest cleanly inside another live display.
+    delivered = queries.deliver_all(queries.build_samples(config), config)
+
+    if fetch_only:
+        console.print(f"[green]✓[/green] Fetched {len(delivered)} datasets")
+        return
+
+    console.rule("[3/4] Calculate samples", style=STEP_STYLE)
     progress = Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -130,28 +140,15 @@ def results(
         console=console,
     )
     with progress:
-        task = progress.add_task("Fetching" if fetch_only else "Scoring", total=len(config.datasets()))
-        started_scoring = False
+        task = progress.add_task("Scoring", total=len(config.datasets()))
 
         def on_dataset(name: str) -> None:
-            nonlocal started_scoring
-            if not started_scoring and not fetch_only:
-                console.rule("[3/4] Calculate samples", style=STEP_STYLE)
-                started_scoring = True
             progress.update(task, description=name)
             progress.advance(task)
 
-        if fetch_only:
-            samples = queries.build_samples(config)
-            delivered = queries.deliver_all(samples, config)
-            for name in delivered:
-                on_dataset(name)
-        else:
-            scan = run_scan(config, SCORE_CUTS, all_events=all_events, on_dataset=on_dataset)
-
-    if fetch_only:
-        console.print(f"[green]✓[/green] Fetched {len(config.datasets())} datasets")
-        return
+        scan = run_scan(
+            config, SCORE_CUTS, delivered, all_events=all_events, on_dataset=on_dataset, max_workers=workers
+        )
 
     console.rule("[4/4] Write report", style=STEP_STYLE)
     from results.report import build_report_figures, build_summary_rows, render_report

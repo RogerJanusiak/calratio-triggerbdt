@@ -126,7 +126,7 @@ def test_fetch_raises_when_only_matches_no_datasets(monkeypatch):
     assert isinstance(result.exception, ValueError)
 
 
-def test_fetch_skips_low_jz_background_by_default(monkeypatch, tmp_path):
+def test_fetch_includes_all_jz_background_by_default(monkeypatch, tmp_path):
     track_model = tmp_path / "model.json"
     track_model.touch()
     base_config = FetchConfig(
@@ -151,41 +151,12 @@ def test_fetch_skips_low_jz_background_by_default(monkeypatch, tmp_path):
 
     assert result.exit_code == 0, result.output
     kept = [d for d, _ in captured["datasets"]]
-    assert "mc23.801169.Py8EG_jj_JZ4.deriv" in kept
-    assert "mc23.801165.Py8EG_jj_JZ0.deriv" not in kept
-    assert "sig1" in kept  # signal datasets are never filtered by JZ index
-
-
-def test_fetch_all_jz_flag_includes_low_jz_background(monkeypatch, tmp_path):
-    track_model = tmp_path / "model.json"
-    track_model.touch()
-    base_config = FetchConfig(
-        signal=["sig1"],
-        background=["mc23.801165.Py8EG_jj_JZ0.deriv", "mc23.801169.Py8EG_jj_JZ4.deriv"],
-        track_model=track_model,
-    )
-    captured = {}
-
-    monkeypatch.setattr("core.config.load_config", lambda path: base_config)
-    monkeypatch.setattr("core.config.validate_output_dir", lambda output_dir: None)
-    monkeypatch.setattr("fetch.query.load_track_model", lambda path: object())
-
-    def fake_build_fetch_plan(datasets, config):
-        captured["datasets"] = datasets
-        return [], 0
-
-    monkeypatch.setattr("core.config.build_fetch_plan", fake_build_fetch_plan)
-    monkeypatch.setattr("fetch.fetch.run_plan", lambda plan, n_total, config, model: (0, 0, 0))
-
-    result = runner.invoke(app, ["--output-dir", str(tmp_path), "--all-jz"])
-
-    assert result.exit_code == 0, result.output
-    kept = [d for d, _ in captured["datasets"]]
     assert "mc23.801165.Py8EG_jj_JZ0.deriv" in kept
     assert "mc23.801169.Py8EG_jj_JZ4.deriv" in kept
+    assert "sig1" in kept
 
 
-def test_fetch_only_flag_bypasses_default_low_jz_filter(monkeypatch, tmp_path):
+def test_fetch_only_flag_filters_to_matching_dataset(monkeypatch, tmp_path):
     track_model = tmp_path / "model.json"
     track_model.touch()
     base_config = FetchConfig(

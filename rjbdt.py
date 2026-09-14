@@ -16,7 +16,7 @@ from typing import Optional
 import typer
 
 from fetch.clear import clear as run_clear
-from fetch.fetch import DEFAULT_CONFIG_FILE, MIN_BACKGROUND_JZ, fetch as run_fetch
+from fetch.fetch import DEFAULT_CONFIG_FILE, fetch as run_fetch
 from results.results import results as run_results
 from train.train import train as run_train
 
@@ -53,12 +53,6 @@ def fetch_callback(
         "--only",
         help="Only fetch datasets whose DID contains this substring (e.g. 'JZ4')",
     ),
-    all_jz: bool = typer.Option(
-        False,
-        "--all-jz",
-        help=f"Also fetch JZ0-JZ{MIN_BACKGROUND_JZ - 1} (skipped by default - "
-        "see samples.yaml's background_xsec for why)",
-    ),
     report_path: Path = typer.Option(
         Path("fetch_check_report.html"),
         "--report-path",
@@ -88,7 +82,6 @@ def fetch_callback(
         max_events=max_events,
         num_files=num_files,
         only=only,
-        all_jz=all_jz,
         report_path=report_path,
         report=report,
         verbosity=verbosity,
