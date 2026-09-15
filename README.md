@@ -34,11 +34,11 @@ rjbdt fetch -v
 
 Every jet is written regardless of whether it would pass the trigger's GEV/CalRatio cuts - `passes_gev`/`passes_calratio` are kept as columns so those cuts can be applied (or changed) downstream without re-fetching.
 
-Once fetching is done, every run also writes a check report by default: it scans every dataset's output parquet in `output_dir` (not just what this run just fetched - so previously-skipped datasets are included too), summarizes each one (event/jet counts, signal/background split, GEV/CalRatio pass counts, sanity-check warnings), and writes a single self-contained HTML report with signal-vs-background histograms - one section per dataset, plus an aggregate section across every dataset found. Writes `fetch_check_report.html` in the current directory by default; pass `--report-path`/`-r` for a different location, or `--no-report` to skip it entirely.
+Once fetching is done, every run also writes a fetch report by default: it scans every dataset's output parquet in `output_dir` (not just what this run just fetched - so previously-skipped datasets are included too), summarizes each one (event/jet counts, signal/background split, GEV/CalRatio pass counts, sanity-check warnings), and writes a single self-contained HTML report with signal-vs-background histograms - one section per dataset, plus an aggregate section across every dataset found. Writes `fetch_report.html` in the current directory by default; pass `--report-path`/`-r` for a different location, or `--no-report` to skip it entirely.
 
 ## `rjbdt fetch clear` - delete fetched output
 
-Deletes `rjbdt fetch`'s output files (chunked `*.parquet` + `*_n_events.json` sidecars) from a directory - anything else in the directory (like a check report) is left alone.
+Deletes `rjbdt fetch`'s output files (chunked `*.parquet` + `*_n_events.json` sidecars) from a directory - anything else in the directory (like a fetch report) is left alone.
 
 ```bash
 rjbdt fetch clear
@@ -55,6 +55,32 @@ rjbdt train -o veto_bdt_xgb.json
 ```
 
 Defaults to the fetch default output directory; pass a path to target a different one. Every run also writes `train_report.html` by default - a self-contained report with the training log and the standard diagnostic plots (eval-metric curve, overtraining check, ROC, feature importance); pass `--no-report` to skip it, or `--report-path` for a different location.
+
+## `rjbdt results` - score the veto BDT on held-out data
+
+Scores the trained veto BDT and the current trigger emulation on the held-out window and writes `results_report.html`.
+
+```bash
+rjbdt results --all-events
+```
+
+Work is split one **file** per worker process, so a single large dataset uses the whole pool rather than one core, and only one file's events are ever in memory at a time. `--workers` defaults to the CPU quota this process is actually allowed (a cgroup quota on a cluster pod, not the node's core count), since oversubscribing makes every worker slower and multiplies memory.
+
+Each file's contribution is written to `--checkpoint-dir` (default `results_checkpoints/`) as soon as it is scored, recording which dataset and file it came from. A rerun skips any file already recorded there and restores its saved contribution instead, so an interrupted scan resumes rather than starting over - a full `--all-events` scan is hours long, and analysis-facility pods get recycled mid-run. Resuming reproduces the uninterrupted totals exactly: restored files are folded in before any normalization, because a dataset's weight scaling depends on the sum of weights over all of its files.
+
+Pass `--no-resume` to rescore everything (still writing checkpoints), or delete the directory. Changing the score cuts or the veto model makes existing checkpoints meaningless, so a manifest of those inputs is verified on resume and a mismatch is refused rather than silently mixed.
+
+Before scoring starts, a `[3/5] Load previous calculations` step checks `--checkpoint-dir` against the datasets ServiceX delivered and reports what it found - `No previous calculations found - running all calculations` on a fresh run, or `Resuming: N file(s) already scored, M left across K dataset(s)` on a rerun - with a progress bar while it works out which files those are, before any worker is created.
+
+## `rjbdt pages` - combine the reports into one file
+
+Combines whichever of the three reports above exist (`fetch_report.html`, `train_report.html`, `results_report.html`) into a single self-contained HTML file: one shared header, then each report stacked as its own section with a short "what this page shows" description prepended. Missing reports are skipped, not an error.
+
+```bash
+rjbdt pages
+```
+
+Writes `public/index.html` by default - matching [GitLab Pages](https://docs.gitlab.com/ee/user/project/pages/)' convention, so `git add public/index.html && git commit` is all it takes to publish it: the repo's `pages` CI job (`.gitlab-ci.yml`) just hands whatever's committed there to GitLab Pages, it doesn't regenerate anything itself (the real reports need ServiceX/training data this repo's CI doesn't have). Pass `--fetch-report`/`--train-report`/`--results-report` to point at reports somewhere other than the current directory, or `--output`/`-o` for a different file location.
 
 ## Testing
 

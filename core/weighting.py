@@ -14,8 +14,7 @@ PB_TO_FB = 1000.0
 
 
 def sum_of_weights_from_fetch_output(output_dir: Path) -> dict[int, float]:
-    """Per-dsid sum of mcEventWeight over every event `rjbdt fetch` processed,
-    read from its `_n_events.json` sidecars (summed across datasets sharing a dsid)."""
+    """Per-dsid sum of mcEventWeight, read from `rjbdt fetch`'s `_n_events.json` sidecars."""
     sums: dict[int, float] = {}
     for path in Path(output_dir).glob("*_n_events.json"):
         meta = json.loads(path.read_text())
@@ -25,7 +24,7 @@ def sum_of_weights_from_fetch_output(output_dir: Path) -> dict[int, float]:
 
 
 def with_sum_of_weights(background_xsec: dict[int, dict], sum_of_weights: dict[int, float]) -> dict[int, dict]:
-    """Copy of samples.yaml's background_xsec table with each dsid's runtime sum_of_weights filled in."""
+    """Copy of the background_xsec table with each dsid's sum_of_weights filled in."""
     return {
         dsid: {**entry, "sum_of_weights": sum_of_weights[dsid]} if dsid in sum_of_weights else dict(entry)
         for dsid, entry in background_xsec.items()
@@ -35,24 +34,9 @@ def with_sum_of_weights(background_xsec: dict[int, dict], sum_of_weights: dict[i
 def cross_section_weight(
     rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
 ) -> np.ndarray:
-    """Per-jet background weight, cross-section-normalized across JZ slices.
-
-    weight_i = mcEventWeight_i * (cross_section_pb * PB_TO_FB * filter_efficiency
-               * k_factor * luminosity_fb) / sum_of_weights
-
-    ``background_xsec`` is samples.yaml's ``background_xsec`` table (dsid ->
-    cross_section_pb/filter_efficiency/k_factor) with ``sum_of_weights``
-    filled in at run time by ``with_sum_of_weights`` - the sum of
-    mcEventWeight over every event processed for that dsid, before any
-    selection. It must be the weight sum, not the event count: the JZ slices
-    use biased pT-hat sampling, so their mcEventWeight is far from 1.
-
-    Unlike per_dsid_normalized_weight (which only fixes relative scale
-    between dsids, and is a no-op on a single dsid's own density-normalized
-    histogram), this changes each event's actual weight - it's needed
-    whenever JZ slices are pooled together, since raw mcEventWeight only
-    orders events correctly *within* one slice.
-    """
+    """Per-jet background weight, cross-section-normalized across JZ slices:
+    mcEventWeight * (cross_section_pb * PB_TO_FB * filter_efficiency * k_factor
+    * luminosity_fb) / sum_of_weights."""
     dsid = ak.to_numpy(rows["dsid"])
     weight = ak.to_numpy(rows["mcEventWeight"])
     out = np.zeros_like(weight, dtype=float)
@@ -78,20 +62,8 @@ def cross_section_weight(
 
 
 def per_dsid_normalized_weight(rows: ak.Array) -> np.ndarray:
-    """mcEventWeight normalized per dsid to sum to 1.
-
-    The convention already established for pooling signal benchmark points
-    (training/veto_training/training.py, README.md#weighting): the ~44
-    signal points' absolute mcEventWeight scales differ from each other by
-    up to ~19 orders of magnitude, so pooling raw mcEventWeight across
-    multiple dsids would let one benchmark point dominate. Normalizing each
-    dsid's weight to its own sum first keeps every point's real internal
-    event structure while giving every point equal total say once combined.
-    Only matters when pooling multiple dsids together - a single dataset's
-    own histogram is unaffected by this vs. raw mcEventWeight, since
-    dividing every weight by the same constant doesn't change a
-    density-normalized histogram's shape.
-    """
+    """mcEventWeight normalized per dsid to sum to 1, so multiple dsids can be
+    pooled without one dominating."""
     dsid = ak.to_numpy(rows["dsid"])
     weight = ak.to_numpy(rows["mcEventWeight"])
     out = np.zeros_like(weight, dtype=float)

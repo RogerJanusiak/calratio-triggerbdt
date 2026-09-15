@@ -3,7 +3,7 @@ Fetch for CalRatio BDT training data.
 
 Reads a config listing signal and background datasets plus the selection,
 submits datasets to ServiceX, and writes a parquet per dataset into
-``output_dir``. Every run also writes a self-contained HTML check report
+``output_dir``. Every run also writes a self-contained HTML fetch report
 (see fetch/check.py's ``write_check_report``) once fetching is done -
 ``--no-report`` skips it, ``--report-path`` changes where it goes.
 
@@ -41,12 +41,8 @@ STEP_STYLE = "bold cyan"
 
 
 def run_plan(plan, n_total: int, config, model) -> tuple[int, int, int]:
-    """
-    Submit every planned dataset to ServiceX in one batch, then run the
-    fetch pipeline over each. One dataset failing doesn't stop the rest.
-
-    Returns (n_ok, n_fail, total_jets).
-    """
+    """Submit every planned dataset to ServiceX in one batch, then run the
+    fetch pipeline over each. Returns (n_ok, n_fail, total_jets)."""
     from .driver import run_fetch
     from .query import build_sample, deliver_all
 
@@ -146,15 +142,15 @@ def fetch(
         help="Only fetch datasets whose DID contains this substring (e.g. 'JZ4')",
     ),
     report_path: Path = typer.Option(
-        Path("fetch_check_report.html"),
+        Path("fetch_report.html"),
         "--report-path",
         "-r",
-        help="Where to write the fetch check report (self-contained HTML)",
+        help="Where to write the fetch report (self-contained HTML)",
     ),
     report: bool = typer.Option(
         True,
         "--report/--no-report",
-        help="Write the fetch check report after fetching (on by default)",
+        help="Write the fetch report after fetching (on by default)",
     ),
     verbosity: int = typer.Option(
         0, "--verbose", "-v", count=True, help="-v for INFO, -vv for DEBUG"

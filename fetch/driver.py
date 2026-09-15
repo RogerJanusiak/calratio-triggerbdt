@@ -12,12 +12,8 @@ from fetch.query import load_track_model
 
 
 def write_chunk(data_queue: list, output: str, file_index: int) -> bool:
-    """
-    Concatenate buffered rows and write one parquet chunk file.
-
-    No-ops if there's nothing (or nothing surviving concatenation) to write.
-    Returns whether a file was actually written.
-    """
+    """Concatenate buffered rows and write one parquet chunk file. Returns
+    whether a file was actually written."""
     if not data_queue:
         return False
     full = ak.concatenate(data_queue, axis=0)
@@ -58,10 +54,8 @@ def write_fetch_metadata(
 
 def run_fetch(dataset: str, files, info: DatasetInfo, config: FetchConfig, output: str,
               model: Optional[xgb.Booster] = None) -> int:
-    """
-    Process one dataset's already-delivered ServiceX files and write its
-    parquet. Returns the number of jets written.
-    """
+    """Process one dataset's already-delivered ServiceX files and write its
+    parquet. Returns the number of jets written."""
     if model is None:
         model = load_track_model(config.track_model)
 

@@ -55,12 +55,8 @@ def build_score_distribution_figure(
     y_val: np.ndarray,
     val_scores: np.ndarray,
 ) -> Figure:
-    """
-    Model score, split by signal/background (color) and train/val (filled
-    vs. outline) - the classic overtraining check: if a class's train and
-    val histograms visibly diverge, the model has memorized training rows
-    rather than learned a generalizable decision boundary.
-    """
+    """Model score, split by signal/background (color) and train/val (filled
+    vs. outline) - the standard overtraining check."""
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(6, 4.2))
@@ -92,17 +88,9 @@ def build_score_distribution_figure(
 def weighted_roc_curve(
     y_true: np.ndarray, scores: np.ndarray, weights: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, float]:
-    """
-    Weighted signal-efficiency vs. background-acceptance curve, scanning
-    every observed score as a threshold.
-
-    Returns (background_acceptance, signal_efficiency, auc), both curve
-    arrays starting from a prepended (0,0) origin. `auc` is the trapezoidal
-    area under that curve. The curves reach (1,1) naturally once every row
-    of a class has been included - not forced, since a class with zero
-    total weight (e.g. no signal in this split at all) should stay at 0
-    throughout rather than being reported as if it reached 100%.
-    """
+    """Weighted signal-efficiency vs. background-acceptance curve, scanning
+    every observed score as a threshold. Returns (background_acceptance,
+    signal_efficiency, auc)."""
     is_signal = y_true.astype(bool)
     order = np.argsort(-scores, kind="stable")  # highest (most signal-like) score first
     sorted_is_signal = is_signal[order]

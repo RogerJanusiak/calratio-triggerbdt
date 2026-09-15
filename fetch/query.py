@@ -14,7 +14,7 @@ from func_adl_servicex_xaodr25.xAOD.trackparticle_v1 import TrackParticle_v1
 from func_adl_servicex_xaodr25.xAOD.truthparticle_v1 import TruthParticle_v1
 from func_adl_servicex_xaodr25.xAOD.vertex_v1 import Vertex_v1
 
-from core.config import DatasetInfo, FetchConfig
+from core.config import TRUTH_JET_CONTAINER, DatasetInfo, FetchConfig
 from core.query import deliver_all
 
 def load_track_model(model_path) -> xgb.Booster:
@@ -32,14 +32,11 @@ class TopLevelEvent:
     tracks: FADLStream[TrackParticle_v1]
     llps: FADLStream[TruthParticle_v1]
     primary_vertices: FADLStream[Vertex_v1]
+    truth_jets: FADLStream[Jet_v1]
 
 
 def build_query(config: FetchConfig, is_signal: bool):
-    """
-    Build the func_adl query.
-
-    Returns different query for signal vs background.
-    """
+    """Build the func_adl query - different for signal vs background."""
     jet_c = config.jet_container
 
     query = FuncADLQueryPHYS()
@@ -54,6 +51,7 @@ def build_query(config: FetchConfig, is_signal: bool):
                 )
             ),
             primary_vertices=e.Vertices("PrimaryVertices"),
+            truth_jets=e.Jets(TRUTH_JET_CONTAINER, calibrate=False),
         )
     )
 
@@ -71,6 +69,8 @@ def build_query(config: FetchConfig, is_signal: bool):
                 "jet_timing": [j.getAttribute[cpp_float]("Timing") for j in e.jets],
                 "jet_width": [j.getAttribute[cpp_float]("Width") for j in e.jets],
                 "jet_emf": [j.getAttribute[cpp_float]("EMFrac") for j in e.jets],
+                
+                "truth_jet_pt": [j.pt() / 1000.0 for j in e.truth_jets],
                 
                 "llp_pt": [p.pt() / 1000.0 for p in e.llps],
                 "llp_eta": [p.eta() for p in e.llps],
@@ -112,6 +112,7 @@ def build_query(config: FetchConfig, is_signal: bool):
             "jet_timing": [j.getAttribute[cpp_float]("Timing") for j in e.jets],
             "jet_width": [j.getAttribute[cpp_float]("Width") for j in e.jets],
             "jet_emf": [j.getAttribute[cpp_float]("EMFrac") for j in e.jets],
+            "truth_jet_pt": [j.pt() / 1000.0 for j in e.truth_jets],
 
             "track_pt": [t.pt() / 1000.0 for t in e.tracks],
             "track_eta": [t.eta() for t in e.tracks],

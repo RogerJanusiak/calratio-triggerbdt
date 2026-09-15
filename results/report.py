@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 from matplotlib.figure import Figure
 
-from core.report import HTML_STYLE, build_background_pt_figure, figure_to_data_uri
+from core.report import HTML_STYLE, build_prebinned_background_pt_figure, figure_to_data_uri
 from results.utils import colors
 
 
@@ -58,23 +58,13 @@ def build_roc_figure(scan: dict, score_cuts: np.ndarray) -> Figure:
     return fig
 
 
-LOW_JZ_TAGS = {"JZ0", "JZ1", "JZ2"}  # dominate the weighted spectrum by orders of magnitude - see build_report_figures
-
-
 def build_report_figures(scan: dict, score_cuts: np.ndarray) -> dict[str, Figure]:
     figures = {"ROC (event-level, held-out test data)": build_roc_figure(scan, score_cuts)}
     background_jet_pt = scan["background_jet_pt"]
     if background_jet_pt:
-        figures["weighted background jet_pt by dataset"] = build_background_pt_figure(
-            background_jet_pt, x_log=True, y_log=True, n_bins=100
+        figures["weighted background leading truth jet_pt by dataset"] = build_prebinned_background_pt_figure(
+            background_jet_pt, x_log=True, y_log=True, xlabel="leading truth jet_pt [GeV]"
         )
-        # JZ0-JZ2's cross-section is orders of magnitude larger than JZ3+'s, so they swamp
-        # the plot above into invisibility for every higher slice - drop them to see JZ3+.
-        jz3_plus = {tag: v for tag, v in background_jet_pt.items() if tag not in LOW_JZ_TAGS}
-        if jz3_plus:
-            figures["weighted background jet_pt by dataset (JZ3+ only)"] = build_background_pt_figure(
-                jz3_plus, x_log=True, y_log=True, n_bins=100
-            )
     return figures
 
 

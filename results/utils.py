@@ -15,9 +15,17 @@ class WeightedCounter:
         self.fired_weight = np.zeros(n_thresholds)
 
     def add(self, weight, fired):
+        weight = np.asarray(weight, dtype=np.float64)
         self.total_weight += weight.sum()
         self.total_weight_sq += np.sum(weight**2)
         self.fired_weight += np.array([weight[f].sum() for f in fired])
+
+    def __iadd__(self, other: "WeightedCounter") -> "WeightedCounter":
+        """Merge another counter's totals into this one."""
+        self.total_weight += other.total_weight
+        self.total_weight_sq += other.total_weight_sq
+        self.fired_weight += other.fired_weight
+        return self
 
     def efficiency(self):
         total = self.total_weight

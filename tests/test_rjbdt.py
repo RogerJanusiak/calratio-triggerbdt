@@ -37,3 +37,11 @@ def test_fetch_clear_subcommand_does_not_trigger_a_fetch(tmp_path):
 
     assert result.exit_code == 0, result.output
     mock_run_fetch.assert_not_called()
+
+
+def test_pages_command_is_registered_and_reaches_combine_reports(tmp_path):
+    with patch("pages.pages.combine_reports", return_value=["fetch"]) as mock_combine:
+        result = runner.invoke(app, ["pages", "--output", str(tmp_path / "index.html")])
+
+    assert result.exit_code == 0, result.output
+    mock_combine.assert_called_once()

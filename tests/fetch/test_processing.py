@@ -121,6 +121,7 @@ def make_full_chunk(is_signal: bool):
         "jet_timing": [[1.0, 1.0]],
         "jet_width": [[0.05, 0.05]],
         "jet_emf": [[0.05, 0.05]],  # passes calratio cut
+        "truth_jet_pt": [[45.0]],
         "track_pt": [[10.0]],
         "track_eta": [[0.01]],
         "track_phi": [[0.01]],
@@ -164,6 +165,17 @@ def test_transform_to_training_keeps_every_jet_regardless_of_cuts():
     assert rows["event_idx"].tolist() == [100, 100]
     assert rows["tag"].tolist() == ["mytag", "mytag"]
     assert rows["dsid"].tolist() == [999, 999]
+
+
+def test_transform_to_training_broadcasts_leading_truth_jet_pt_onto_every_jet():
+    chunk = make_full_chunk(is_signal=True)
+    info = make_dataset_info(is_signal=True)
+
+    rows = transform_to_training(chunk, load_tiny_track_model(), make_config(), info)
+
+    # One truth jet at 45 GeV (see make_full_chunk) - broadcast onto both
+    # surviving jet rows, same as the mu event-level field.
+    assert rows["leading_truth_jet_pt"].tolist() == [45.0, 45.0]
 
 
 def test_transform_to_training_marks_passes_gev_and_passes_calratio_per_jet():

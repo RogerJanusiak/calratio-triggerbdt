@@ -3,7 +3,7 @@ Clear fetch's output.
 
 Deletes a `rjbdt fetch` run's output files (chunked parquet + their
 _n_events.json sidecars) from a directory - anything else in the directory
-(like a check report) is left alone.
+(like a fetch report) is left alone.
 
 Usage:
     rjbdt fetch clear
@@ -44,11 +44,6 @@ def clear(
     ),
 ):
     """Delete fetch's output (chunked parquet + _n_events.json sidecars) from a directory."""
-    # soft_wrap=True on every print here: these are single-line status
-    # messages that interpolate a path of arbitrary length - without it,
-    # rich wraps to the console's detected width and can break a line
-    # mid-word (e.g. "does not exist" -> "does\nnot exist"), which is both
-    # ugly and broke a test that only passed under a wide local terminal.
     if not output_dir.exists():
         console.print(f"[yellow]{output_dir} does not exist - nothing to clear[/yellow]", soft_wrap=True)
         return

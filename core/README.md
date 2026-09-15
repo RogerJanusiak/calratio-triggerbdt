@@ -9,7 +9,7 @@ Code and configuration shared by `fetch`, `train`, and `results` - moved here on
 - `features.py` - `FEATURES`/`LABEL`: the veto BDT's column schema, so `train` (which trains against it) and `results` (which scores the resulting model) can't drift apart
 - `processing.py` - the jet/track feature-building blocks: `iter_chunks` (streams raw event chunks file-by-file from ServiceX's delivered files), `score_tracks` (runs the track-pileup model), `build_jets`/`build_tracks`, `match_tracks_to_jets`, `summarize_nearby_tracks`
 - `weighting.py` - per-event weight formulas: `cross_section_weight` (cross-section-normalizes background across JZ slices) and `per_dsid_normalized_weight` (normalizes each signal benchmark point to sum to 1, so wildly different absolute weight scales don't dominate when pooled)
-- `report.py` - self-contained-HTML-report building blocks (`HTML_STYLE`, `figure_to_data_uri`) shared by `fetch/check.py`'s fetch-check report and `train/report.py`'s training report
+- `report.py` - self-contained-HTML-report building blocks (`HTML_STYLE`, `figure_to_data_uri`) shared by `fetch/check.py`'s fetch report and `train/report.py`'s training report
 
 `fetch/processing.py` builds on top of `core/processing.py`'s generic pieces with the fetch-specific orchestration (`transform_to_training`, `compute_signal_label`, `compute_calratio_mask`) that turns them into training rows - that part stays in `fetch` since only `fetch` writes training parquet.
 

@@ -19,12 +19,8 @@ logger = logging.getLogger(__name__)
 
 
 class _Tee(io.TextIOBase):
-    """Writes to every given stream - used to mirror stdout into the report's
-    log buffer while still printing live to the real terminal (plain
-    `redirect_stdout(buffer)` would otherwise swallow XGBoost's
-    `verbose_eval` progress table, which prints straight to stdout rather
-    than going through `logging` - see xgboost.collective.communicator_print
-    - so training would go silent on the console until the run finished)."""
+    """Writes to every given stream - mirrors stdout into the report's log
+    buffer while still printing live to the terminal."""
 
     def __init__(self, *streams):
         self._streams = streams
@@ -121,15 +117,9 @@ def train(
     luminosity_fb: float = 1.0,
     weight_background: bool = False,
 ) -> xgb.Booster:
-    """
-    Train the veto BDT. If `report_path` is set (the CLI defaults it on -
-    see train.py), captures this whole run's log output (both this
-    module's own `logger.info` calls and XGBoost's `verbose_eval` progress,
-    which prints straight to stdout rather than going through `logging` -
-    see xgboost.collective.communicator_print) and writes a self-contained
-    HTML report alongside the model: that log, a summary table, and the
-    standard diagnostic plots (see train/report.py).
-    """
+    """Train the veto BDT. If `report_path` is set, also writes a
+    self-contained HTML report with the training log, a summary table, and
+    the standard diagnostic plots."""
     log_buffer = io.StringIO()
     log_handler = logging.StreamHandler(log_buffer)
     log_handler.setFormatter(logging.Formatter("%(message)s"))
@@ -211,25 +201,8 @@ def compute_training_weights(
     weight_background: bool = True,
 ) -> np.ndarray:
     """Per-row training weight: signal flat at 1.0, background via
-    cross_section_weight (the same formula fetch/check.py's report plots
-    use - see samples.yaml's background_xsec) rather than raw mcEventWeight,
-    unless `weight_background` is False, in which case background is also
-    flat at 1.0.
-
-    These JZ samples use Pythia8's biased pT-hat sampling, so mcEventWeight's
-    scale varies by orders of magnitude both between and within slices.
-    Training directly on it lets a handful of outlier-weight background rows
-    dominate the entire background side of the loss - confirmed against an
-    actual training run: excluding the low-JZ slices (whose flat/large
-    weights had been accidentally anchoring things) collapsed
-    scale_pos_weight to ~1e-6 and produced a near-degenerate score
-    distribution, even though background row *count* was unaffected. This is
-    also why `weight_background=False` is the training-split default (see
-    train.py's --weight-background flag): flat background weights let the
-    BDT learn from every background process on equal footing instead of
-    being dominated by whichever has the largest cross-section-weighted
-    yield; the physical weighting is still applied for validation/eval.
-    """
+    cross_section_weight unless `weight_background` is False, in which case
+    background is also flat at 1.0."""
     is_background = (df[LABEL] == 0).to_numpy()
     weight = np.ones(len(df))
     if weight_background and is_background.any():
@@ -250,10 +223,8 @@ def _run_training(
     luminosity_fb: float = 1.0,
     weight_background: bool = False,
 ) -> tuple[xgb.Booster, dict]:
-    """The actual training run - everything `train()` needs both to save
-    the model and to build the report, split out so `train()` can wrap just
-    this in stdout/log capture without the report-building code (which logs
-    its own "written to" messages after the fact) getting captured too."""
+    """The actual training run: everything `train()` needs to save the model
+    and build the report."""
     df = load_data(input_dir, apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut)
     background_xsec = with_sum_of_weights(background_xsec, sum_of_weights_from_fetch_output(input_dir))
 

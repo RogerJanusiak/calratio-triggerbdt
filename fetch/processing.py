@@ -4,20 +4,18 @@ import vector
 import xgboost as xgb
 
 from core.config import DatasetInfo, FetchConfig
-from core.processing import build_jets, build_tracks, match_tracks_to_jets, score_tracks, summarize_nearby_tracks
+from core.processing import (
+    build_jets,
+    build_tracks,
+    leading_truth_jet_pt,
+    match_tracks_to_jets,
+    score_tracks,
+    summarize_nearby_tracks,
+)
 
 
 def chunk_weight_sum(chunk) -> float:
-    """
-    Sum one chunk's mcEventWeight.
-
-    Summed over every processed event, before the GEV mask - an event with
-    no GEV-passing jet gets no row in the parquet at all, so this is the
-    only place its weight is ever recorded. Needed for a weighted "true"
-    denominator (background acceptance / signal efficiency against every
-    processed event, not just the ones with a surviving jet) - see
-    test_veto_bdt.ipynb's intro cell.
-    """
+    """Sum one chunk's mcEventWeight, over every processed event."""
     return float(ak.sum(chunk["mcEventWeight"]))
 
 
@@ -46,30 +44,14 @@ def compute_calratio_mask(jets, config: FetchConfig):
 def transform_to_training(
     chunk, model: xgb.Booster, config: FetchConfig, info: DatasetInfo, event_offset: int = 0
 ):
-    """Turn a raw per-event chunk into one row per jet - every jet regardless
-    of the trigger's GEV/CalRatio cuts, except that signal datasets are
-    restricted to LLP-matched jets (background only ever comes from JZ
-    datasets - see the `mask` comment below).
-
-    Each row carries the jet's kinematics, its signal label, whether it
-    passes the GEV cut and whether it passes the CalRatio cut (as their own
-    columns, so a cut can be applied - or changed - downstream without
-    re-fetching), a fixed-length summary of its nearby tracks
-    (``n_tracks``/``min_track_score``/``max_track_score``/``mean_track_score``/
-    ``min_track_dr`` - see ``summarize_nearby_tracks``), and the jagged list
-    of every track within ``track_jet_delta_r`` itself (features + BDT
-    score), kept alongside the summary so a different aggregation can still
-    be computed downstream without re-fetching.
-
-    ``event_offset`` is the number of events already processed for this
-    dataset before this chunk, so ``event_idx`` is a 0-based, per-dataset,
-    fetch-order event counter - downstream training can hold out the first
-    N events per dataset by filtering on it.
-    """
+    """Turn a raw per-event chunk into one row per jet, with kinematics, GEV/
+    CalRatio pass flags, a summary of nearby tracks, and a signal label.
+    Signal datasets keep only LLP-matched jets; background keeps every jet."""
     if len(chunk) == 0:
         return ak.Array([])
 
     chunk = ak.with_field(chunk, event_offset + np.arange(len(chunk)), "event_idx")
+    chunk = ak.with_field(chunk, leading_truth_jet_pt(chunk), "leading_truth_jet_pt")
 
     jets = build_jets(chunk)
     track_scores = score_tracks(chunk, model)
@@ -102,6 +84,7 @@ def transform_to_training(
         "event_idx": per_event("event_idx"),
         "mcEventWeight": per_event("mcEventWeight"),
         "mu": per_event("mu"),
+        "leading_truth_jet_pt": per_event("leading_truth_jet_pt"),
         # jet kinematics
         "jet_pt": per_jet(jets.pt),
         "jet_eta": per_jet(jets.eta),

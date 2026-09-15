@@ -11,6 +11,7 @@ from core.processing import (
     build_jets,
     build_tracks,
     iter_chunks,
+    leading_truth_jet_pt,
     match_tracks_to_jets,
     score_tracks,
     summarize_nearby_tracks,
@@ -23,6 +24,24 @@ def load_tiny_track_model() -> xgb.Booster:
     model = xgb.Booster()
     model.load_model(str(TINY_TRACK_MODEL_PATH))
     return model
+
+
+# ------------------------------------------------------------ leading_truth_jet_pt
+
+
+def test_leading_truth_jet_pt_takes_the_max_per_event():
+    chunk = ak.Array({"truth_jet_pt": [[10.0, 45.0, 20.0], [5.0]]})
+
+    assert leading_truth_jet_pt(chunk).tolist() == [45.0, 5.0]
+
+
+def test_leading_truth_jet_pt_is_nan_for_an_event_with_no_truth_jets():
+    chunk = ak.Array({"truth_jet_pt": [[], [30.0]]})
+
+    result = leading_truth_jet_pt(chunk)
+
+    assert np.isnan(result[0])
+    assert result[1] == 30.0
 
 
 # ------------------------------------------------------------------- score_tracks
@@ -227,12 +246,7 @@ def test_iter_chunks_truncates_final_chunk_at_max_events(monkeypatch):
 
 
 def test_iter_chunks_stops_yielding_once_cap_reached(monkeypatch):
-    """
-    Once `max_events` is hit exactly by an earlier file, iter_chunks stops
-    yielding further chunks - but note it still opens (and fully reads) the
-    next file before discovering the cap is exhausted, since the cap check
-    happens after `uproot.open(...).arrays()`, not before.
-    """
+    """Once max_events is hit, iter_chunks stops yielding further chunks."""
     chunk = ak.Array([{}] * 5)
     fake_uproot = FakeUproot({"file1": chunk, "file2": chunk})
     monkeypatch.setattr("core.processing.uproot", fake_uproot)
