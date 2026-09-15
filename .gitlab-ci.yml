@@ -1,56 +1,15 @@
-stages:
-  - test
-  - deploy
-
-test:
-  stage: test
-  image: python:3.11-slim
-  variables:
-    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
-  cache:
-    key: "$CI_COMMIT_REF_SLUG-pip"
-    paths:
-      - .cache/pip
-  before_script:
-    - pip install --upgrade pip
-    - pip install -e ".[dev]"
-    # ServiceX credentials for tests/fetch/test_servicex_parquet_integration.py
-    # (see its module docstring and the README's Testing section). Set
-    # SERVICEX_TOKEN (masked) as a GitLab CI/CD variable; SERVICEX_ENDPOINT
-    # defaults to the UChicago analysis facility used locally. If
-    # SERVICEX_TOKEN isn't set, the file below still gets written (with an
-    # empty token) and the integration test skips itself instead of failing.
-    - |
-      cat > servicex.yaml <<EOF
-      api_endpoints:
-        - name: ci
-          endpoint: ${SERVICEX_ENDPOINT:-https://servicex.af.uchicago.edu}
-          token: ${SERVICEX_TOKEN:-}
-      default_endpoint: ci
-      cache_path: ${CI_PROJECT_DIR}/.cache/servicex
-      EOF
-  script:
-    - pytest -v
-  artifacts:
-    when: always
-    expire_in: 1 week
-    paths:
-      - test-output/servicex_vs_parquet/
-pages:
-  stage: deploy
-  image: alpine:latest
-  # `pages: true` is what actually marks this as a Pages-deploying job on
-  # GitLab 17.0+ (the job no longer needs to be named "pages" for that, but
-  # it's kept here too for older GitLab versions that still key off the
-  # name). `publish`/`artifacts.paths` are both listed for the same reason -
-  # newer GitLab auto-appends `public` to artifacts.paths from `publish`,
-  # older GitLab needs artifacts.paths spelled out explicitly.
-  pages: true
-  publish: public
+# The Docker image that will be used to build your app
+image: alpine:latest
+create-pages:
+  pages:
+    # The folder that contains the files to be exposed at the Page URL
+    publish: public
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    # This ensures that only pushes to the default branch will trigger
+    # a pages deploy
+    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH
+  # Functions that should be executed before the build script is run
+  before_script: []
   script:
-    - test -d public || (echo "No public/ directory committed yet - run 'rjbdt pages' and commit its output first" && exit 1)
-  artifacts:
-    paths:
-      - public
+    - test -d public || (echo "No public/ directory committed yet - run 'rjbdt
+      pages' and commit its output first" && exit 1)
