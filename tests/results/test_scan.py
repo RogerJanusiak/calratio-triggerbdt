@@ -1,0 +1,258 @@
+from unittest.mock import patch
+
+import awkward as ak
+import numpy as np
+import pytest
+
+from core.config import FetchConfig
+from core.weighting import PB_TO_FB
+from results.scan import _available_cpus, _dataset_weight_scale, _process_file, run_scan
+from results.utils import WeightedCounter
+
+
+def test_dataset_weight_scale_signal_is_inverse_of_sum_of_weights():
+    assert _dataset_weight_scale(True, dsid=1, raw_sum_of_weights=4.0, background_xsec={}, luminosity_fb=1.0) == 0.25
+
+
+def test_dataset_weight_scale_background_matches_cross_section_weight_formula():
+    background_xsec = {5: {"cross_section_pb": 2.0, "filter_efficiency": 0.5, "k_factor": 1.0}}
+
+    scale = _dataset_weight_scale(False, dsid=5, raw_sum_of_weights=10.0, background_xsec=background_xsec, luminosity_fb=1.0)
+
+    expected = (2.0 * PB_TO_FB * 0.5 * 1.0 * 1.0) / 10.0
+    assert scale == pytest.approx(expected)
+
+
+def test_dataset_weight_scale_zero_sum_of_weights_is_zero_not_a_divide_error():
+    assert _dataset_weight_scale(True, dsid=1, raw_sum_of_weights=0.0, background_xsec={}, luminosity_fb=1.0) == 0.0
+
+
+def test_dataset_weight_scale_raises_for_unknown_background_dsid():
+    with pytest.raises(KeyError):
+        _dataset_weight_scale(False, dsid=999, raw_sum_of_weights=10.0, background_xsec={}, luminosity_fb=1.0)
+
+
+def test_streaming_deferred_scale_matches_single_shot_weighting():
+    """Accumulating raw weight across chunks and scaling once at the end
+    must equal computing the fully-normalized weight up front."""
+    rng = np.random.default_rng(0)
+    chunks = [
+        (rng.uniform(0.5, 2.0, size=1000), rng.random(1000) < 0.3),
+        (rng.uniform(0.5, 2.0, size=1500), rng.random(1500) < 0.3),
+    ]
+    background_xsec = {999: {"cross_section_pb": 2.0, "filter_efficiency": 0.5, "k_factor": 1.0}}
+
+    streamed = WeightedCounter()
+    raw_sum = 0.0
+    for weight, fired in chunks:
+        streamed.add(weight, [fired])
+        raw_sum += float(weight.sum())
+    scale = _dataset_weight_scale(False, 999, raw_sum, background_xsec, luminosity_fb=1.0)
+    streamed.total_weight *= scale
+    streamed.total_weight_sq *= scale**2
+    streamed.fired_weight *= scale
+
+    all_weight = np.concatenate([w for w, _f in chunks])
+    all_fired = np.concatenate([f for _w, f in chunks])
+    norm = 2.0 * PB_TO_FB * 0.5 * 1.0 * 1.0 / all_weight.sum()
+    reference = WeightedCounter()
+    reference.add(all_weight * norm, [all_fired])
+
+    assert streamed.total_weight == pytest.approx(reference.total_weight)
+    assert streamed.total_weight_sq == pytest.approx(reference.total_weight_sq)
+    assert streamed.fired_weight == pytest.approx(reference.fired_weight)
+
+
+_SCORE_CUTS = np.array([0.5, 0.8])
+
+
+def _fake_rows():
+    return ak.Array({
+        "mcEventWeight": np.array([1.0, 2.0, 3.0]),
+        "jet_pt": [[10.0], [40.0], [20.0, 50.0]],
+        "truth_jet_pt": [[12.0], [45.0], [22.0, 55.0]],
+    })
+
+
+def test_process_file_returns_a_raw_unscaled_partial_result():
+    rows = _fake_rows()
+    scored_rows = ak.with_field(rows, [[0.1], [0.9], [0.2, 0.7]], "bdt_score")
+    base_result = {"passed": ak.Array([True, False, True])}
+
+    with patch("results.scan.queries.iter_windowed_batches", return_value=iter([rows])), \
+         patch("results.scan.base_emulation.apply_emulation", return_value=base_result), \
+         patch("results.scan.veto_emulation.score", return_value=scored_rows):
+        result = _process_file(
+            name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
+            file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+        )
+
+    assert result["is_signal"] is False
+    assert result["raw_sum_of_weights"] == pytest.approx(6.0)
+    # trigger fired for events 0 and 2 (weights 1 and 3) - unscaled.
+    assert result["trigger_counter"].total_weight == pytest.approx(6.0)
+    assert result["trigger_counter"].fired_weight[0] == pytest.approx(4.0)
+    # best eligible (jet_pt>=30) bdt_score per event: -inf, 0.9, 0.7 -
+    # fired at cut 0.5 for events 1 and 2 (weights 2+3=5), at cut 0.8 for
+    # event 1 only (weight 2) - unscaled.
+    assert list(result["veto_counter"].fired_weight) == pytest.approx([5.0, 2.0])
+    from results.scan import JET_PT_BINS
+    assert result["jet_pt_sum_w"].shape == (len(JET_PT_BINS) - 1,)
+    assert result["jet_pt_sum_w"].sum() == pytest.approx(1.0 + 2.0 + 3.0)
+    assert result["jet_pt_sum_w_sq"].sum() == pytest.approx(1.0 + 4.0 + 9.0)
+
+
+def test_process_file_omits_jet_pt_and_jet_weight_for_signal():
+    rows = _fake_rows()
+    scored_rows = ak.with_field(rows, [[0.1], [0.9], [0.2, 0.7]], "bdt_score")
+    base_result = {"passed": ak.Array([True, False, True])}
+
+    with patch("results.scan.queries.iter_windowed_batches", return_value=iter([rows])), \
+         patch("results.scan.base_emulation.apply_emulation", return_value=base_result), \
+         patch("results.scan.veto_emulation.score", return_value=scored_rows):
+        result = _process_file(
+            name="0001_mH1000_mS100_ct1000", dataset="mc.999999.mH1000_mS100_ct1000.deriv",
+            is_signal=True, file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+        )
+
+    assert result["is_signal"] is True
+    assert "jet_pt_sum_w" not in result
+
+
+def test_process_file_returns_none_when_the_file_has_no_surviving_rows():
+    with patch("results.scan.queries.iter_windowed_batches", return_value=iter([])):
+        result = _process_file(
+            name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
+            file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+        )
+
+    assert result is None
+
+
+def test_process_file_returns_an_error_dict_instead_of_raising():
+    with patch("results.scan.queries.iter_windowed_batches", side_effect=RuntimeError("boom")):
+        result = _process_file(
+            name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
+            file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+        )
+
+    assert result == {"error": "RuntimeError: boom"}
+
+
+def test_process_file_also_catches_failures_after_the_read():
+    """A failure while scoring has to come back as a value, not an exception."""
+    rows = _fake_rows()
+
+    with patch("results.scan.queries.iter_windowed_batches", return_value=iter([rows])), \
+         patch("results.scan.base_emulation.apply_emulation",
+               side_effect=RuntimeError("model file missing")):
+        result = _process_file(
+            name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
+            file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+        )
+
+    assert result == {"error": "RuntimeError: model file missing"}
+
+
+def test_available_cpus_respects_a_cgroup_v2_quota():
+    from unittest.mock import mock_open
+
+    with patch("results.scan.os.cpu_count", return_value=96), \
+         patch("builtins.open", mock_open(read_data="3200000 100000")), \
+         patch("results.scan.os.sched_getaffinity", return_value=set(range(96)), create=True):
+        assert _available_cpus() == 32  # not 96
+
+
+def test_available_cpus_falls_back_to_cpu_count_when_quota_is_unlimited():
+    from unittest.mock import mock_open
+
+    with patch("results.scan.os.cpu_count", return_value=8), \
+         patch("builtins.open", mock_open(read_data="max 100000")), \
+         patch("results.scan.os.sched_getaffinity", return_value=set(range(8)), create=True):
+        assert _available_cpus() == 8
+
+
+def test_available_cpus_survives_a_machine_with_no_cgroup_files():
+    with patch("results.scan.os.cpu_count", return_value=10), \
+         patch("builtins.open", side_effect=OSError), \
+         patch("results.scan.os.sched_getaffinity", return_value=set(range(10)), create=True):
+        assert _available_cpus() == 10
+
+
+def _stub_config(n_datasets: int) -> FetchConfig:
+    cfg = FetchConfig()
+    cfg.signal = [f"mc.90000{i}.mH1_mS1_ct1.deriv" for i in range(n_datasets)]
+    return cfg
+
+
+def test_on_resume_progress_ticks_once_per_dataset_in_order():
+    cfg = _stub_config(3)
+    delivered = {f"000{i}_mH1_mS1_ct1": [f"f{i}"] for i in range(1, 4)}
+    calls = []
+
+    with patch("results.scan.queries.dataset_name", side_effect=lambda i, t: f"000{i}_{t}"), \
+         patch("results.scan.queries.iter_windowed_files", return_value=[(1, "f", 0, 1)]), \
+         patch("results.scan._run_on_process_pool", return_value=iter([])):
+        run_scan(
+            cfg, np.array([0.5]), delivered, all_events=True,
+            on_resume_progress=lambda done, total: calls.append((done, total)),
+        )
+
+    assert calls == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_on_plan_fires_before_on_dataset_for_a_fully_resumed_dataset(tmp_path):
+    """A dataset resumed in full is finalized (and on_dataset called) with no
+    file ever queued - if a caller only creates its progress bars inside
+    on_plan, that call has to land first or on_dataset fires into nothing.
+    """
+    cfg = _stub_config(1)
+    delivered = {"0001_mH1_mS1_ct1": ["f"]}
+    order = []
+
+    fake_result = {
+        "is_signal": True, "raw_sum_of_weights": 1.0,
+        "trigger_counter": WeightedCounter(), "veto_counter": WeightedCounter(1),
+    }
+
+    with patch("results.scan.queries.dataset_name", return_value="0001_mH1_mS1_ct1"), \
+         patch("results.scan.queries.iter_windowed_files", return_value=[(1, "f", 0, 1)]), \
+         patch("results.scan.checkpoint.already_done", return_value=True), \
+         patch("results.scan.checkpoint.read", return_value=fake_result), \
+         patch("results.scan._run_on_process_pool", return_value=iter([])):
+        run_scan(
+            cfg, np.array([0.5]), delivered, all_events=True,
+            checkpoint_dir=tmp_path,
+            on_plan=lambda *a: order.append("on_plan"),
+            on_dataset=lambda name: order.append("on_dataset"),
+        )
+
+    assert order == ["on_plan", "on_dataset"]
+
+
+def test_on_plan_reports_how_many_files_were_resumed(tmp_path):
+    cfg = _stub_config(1)
+    delivered = {"0001_mH1_mS1_ct1": ["f1", "f2"]}
+    fake_result = {
+        "is_signal": True, "raw_sum_of_weights": 1.0,
+        "trigger_counter": WeightedCounter(), "veto_counter": WeightedCounter(1),
+    }
+    seen = {}
+
+    def fake_done(checkpoint_dir, name, file):
+        return file == "f1"  # only one of the two already scored
+
+    with patch("results.scan.queries.dataset_name", return_value="0001_mH1_mS1_ct1"), \
+         patch("results.scan.queries.iter_windowed_files",
+               return_value=[(1, "f1", 0, 2), (2, "f2", 1, 2)]), \
+         patch("results.scan.checkpoint.already_done", side_effect=fake_done), \
+         patch("results.scan.checkpoint.read", return_value=fake_result), \
+         patch("results.scan._run_on_process_pool", return_value=iter([("0001_mH1_mS1_ct1", fake_result)])):
+        run_scan(
+            cfg, np.array([0.5]), delivered, all_events=True,
+            checkpoint_dir=tmp_path,
+            on_plan=lambda total_files, total_datasets, resumed: seen.update(
+                total_files=total_files, total_datasets=total_datasets, resumed=resumed),
+        )
+
+    assert seen == {"total_files": 1, "total_datasets": 1, "resumed": 1}

@@ -6,12 +6,11 @@ import pytest
 import xgboost as xgb
 
 from fetch.check import (
-    _filtered_background_pt_by_tag,
+    _background_leading_truth_pt_by_tag,
     derive_histogram_arrays,
     discover_dataset_stems,
     load_dataset,
-    render_background_pt_figures,
-    render_leading_background_pt_figure,
+    render_background_pt_figure,
     summarize_dataset,
     write_check_report,
 )
@@ -23,10 +22,6 @@ TINY_TRACK_MODEL_PATH = Path(__file__).parent / "fixtures" / "tiny_track_model.j
 
 TAG_TO_DSID = {"JZ0": 801165, "JZ1": 801166, "JZ2": 801167, "JZ4": 801169}
 
-# cross_section_pb chosen so cross_section_pb * PB_TO_FB * filter_efficiency
-# * k_factor / sum_of_weights == 1 - i.e. cross_section_weight reduces to
-# raw mcEventWeight at luminosity_fb=1, so existing weight-based assertions
-# don't need to change just because of xsec normalization.
 BACKGROUND_XSEC = {
     dsid: {"cross_section_pb": 0.001, "filter_efficiency": 1.0, "k_factor": 1.0, "sum_of_weights": 1.0}
     for dsid in (*TAG_TO_DSID.values(), 999)  # 999: make_rows(is_signal=False)'s dsid
@@ -53,6 +48,7 @@ def make_rows(is_signal: bool) -> ak.Array:
             "jet_timing": [[1.0, 1.0], [1.2]],
             "jet_width": [[0.05, 0.05], [0.06]],
             "jet_emf": [[0.05, 0.05], [0.04]],
+            "truth_jet_pt": [[55.0], [65.0]],
             "track_pt": [[10.0], [12.0]],
             "track_eta": [[0.01], [0.02]],
             "track_phi": [[0.01], [0.02]],
@@ -194,52 +190,40 @@ def test_derive_histogram_arrays_empty_rows_returns_empty_dict():
     assert event_mask.tolist() == []
 
 
-# --------------------------------------------------------- render_background_pt_figures
+# ---------------------------------------------------------- render_background_pt_figure
 
 
 def make_background_rows(tags: list[str]) -> ak.Array:
-    """One background row per tag, just the fields render_background_pt_figures needs."""
+    """One background row per tag, each its own event, with just the fields
+    render_background_pt_figure needs."""
     n = len(tags)
     return ak.Array(
         {
             "signal": [0] * n,
-            "jet_pt": [50.0 + i for i in range(n)],
+            "leading_truth_jet_pt": [50.0 + i for i in range(n)],
             "mcEventWeight": [1.0] * n,
             "dsid": [TAG_TO_DSID[t] for t in tags],
+            "event_idx": list(range(n)),  # one row per event, so nothing dedups away
             "tag": tags,
         }
     )
 
 
-def test_render_background_pt_figures_only_excl_jz0_1_2_variant_missing_when_only_low_jz():
-    # Only JZ0-2 present: excluding JZ0 alone still leaves JZ1+JZ2, so that
-    # variant is built; excluding JZ0-2 together leaves nothing, so only
-    # that one is skipped rather than plotting an empty figure.
-    rows = make_background_rows(["JZ0", "JZ1", "JZ2"])
-
-    figures = render_background_pt_figures(rows, BACKGROUND_XSEC)
-
-    assert set(figures) == {
-        "x_linear_y_linear", "x_linear_y_log", "x_log_y_linear", "x_log_y_log",
-        "x_log_y_log_excl_JZ0",
-    }
-
-
-def test_render_background_pt_figures_adds_both_excl_variants_when_higher_jz_present():
+def test_render_background_pt_figure_stacks_every_dataset_into_one_figure():
     # JZ4 needs >1 distinct pt value - a single point gives degenerate
     # (zero-width) log-spaced bins, which matplotlib can't log-scale.
     rows = make_background_rows(["JZ0", "JZ1", "JZ2", "JZ4", "JZ4", "JZ4"])
 
-    figures = render_background_pt_figures(rows, BACKGROUND_XSEC)
+    fig = render_background_pt_figure(rows, BACKGROUND_XSEC)
 
-    assert "x_log_y_log_excl_JZ0" in figures
-    assert "x_log_y_log_excl_JZ0_JZ1_JZ2" in figures
-    assert len(figures) == 6
+    assert fig is not None
+    assert [text.get_text() for text in fig.axes[0].get_legend().get_texts()] == [
+        "JZ0", "JZ1", "JZ2", "JZ4",
+    ]
 
-    # The exclude-JZ0 variant should come before the exclude-JZ0-2 variant,
-    # matching the "progressively more excluded" order they're built in.
-    keys = list(figures)
-    assert keys.index("x_log_y_log_excl_JZ0") < keys.index("x_log_y_log_excl_JZ0_JZ1_JZ2")
+
+def test_render_background_pt_figure_none_without_background_rows():
+    assert render_background_pt_figure(ak.Array([]), BACKGROUND_XSEC) is None
 
 
 # ------------------------------------------------------------------ write_check_report
@@ -271,18 +255,7 @@ def test_write_check_report_writes_report_with_dataset_and_aggregate_sections(tm
     assert "sig_mH125_mS55_ct5320 (signal)" in document
     assert "bkg_JZ2 (background)" in document
 
-    # Plots are inlined as data URIs, so the report is a single self-contained
-    # file: 13 HISTOGRAM_FIELDS + 1 extra log-y jet_pt variant = 14 figures per
-    # panel using build_histogram_figure, plus 5 stacked-by-JZ background-pt
-    # variants on the "All datasets" panel only - the 4 axis-scale variants
-    # plus the excl-JZ0 variant (this fixture's only background tag is JZ2,
-    # so excluding JZ0 alone still leaves something to plot, but excluding
-    # JZ0-2 together leaves nothing, so that 6th variant is skipped), plus 1
-    # leading-jet background-pt figure. The CalRatio cut-region panel
-    # contributes 0: make_rows' jet_emf (0.04-0.05) passes the cut for every
-    # fixture jet, so nothing fails it and that panel renders its "no plots"
-    # placeholder instead.
-    assert document.count("data:image/png;base64,") == 14 + 5 + 1 + 2 * 14
+    assert document.count("data:image/png;base64,") == 14 + 1 + 2 * 14
 
 
 def test_write_check_report_returns_none_when_no_datasets_found(tmp_path):
@@ -305,38 +278,29 @@ def test_write_check_report_reports_warnings_found(tmp_path):
     assert n_warnings == 1
 
 
-# --------------------------------------------------- leading-jet background pt
+# ------------------------------------------- leading truth jet background pt
 
 
 def make_multi_jet_background_rows() -> ak.Array:
-    """Two JZ4 events sharing an eventNumber but differing in runNumber, plus one JZ1 event."""
+    """Two rows for one JZ4 event, a second JZ4 event, a JZ1 event, and one
+    signal row."""
     return ak.Array(
         {
-            "signal": [0, 0, 0, 0, 0, 1],
-            "jet_pt": [40.0, 300.0, 120.0, 90.0, 25.0, 999.0],
-            "mcEventWeight": [2.0, 2.0, 3.0, 3.0, 5.0, 1.0],
-            "dsid": [801169, 801169, 801169, 801169, 801166, 801166],
-            "runNumber": [1, 1, 2, 2, 1, 1],
-            "eventNumber": [7, 7, 7, 7, 8, 8],
-            "tag": ["JZ4", "JZ4", "JZ4", "JZ4", "JZ1", "JZ1"],
+            "signal": [0, 0, 0, 0, 1],
+            "leading_truth_jet_pt": [120.0, 120.0, 300.0, 25.0, 999.0],
+            "mcEventWeight": [3.0, 3.0, 2.0, 5.0, 1.0],
+            "dsid": [801169, 801169, 801169, 801166, 801166],
+            "event_idx": [7, 7, 8, 9, 9],
+            "tag": ["JZ4", "JZ4", "JZ4", "JZ1", "JZ1"],
         }
     )
 
 
-def test_leading_only_keeps_one_highest_pt_background_jet_per_event():
-    pt_by_tag = _filtered_background_pt_by_tag(make_multi_jet_background_rows(), BACKGROUND_XSEC, leading_only=True)
+def test_dedups_to_one_entry_per_event_for_background_leading_truth_pt():
+    pt_by_tag = _background_leading_truth_pt_by_tag(make_multi_jet_background_rows(), BACKGROUND_XSEC)
 
     jz4_pt, jz4_weight = pt_by_tag["JZ4"]
     assert sorted(zip(jz4_pt.tolist(), jz4_weight.tolist())) == [(120.0, 3.0), (300.0, 2.0)]
-    assert pt_by_tag["JZ1"][0].tolist() == [25.0]  # the 999 GeV signal jet is ignored
+    assert pt_by_tag["JZ1"][0].tolist() == [25.0]  # the 999 GeV signal row is excluded
 
 
-def test_render_leading_background_pt_figure_labels_leading_jet_axis():
-    fig = render_leading_background_pt_figure(make_multi_jet_background_rows(), BACKGROUND_XSEC)
-
-    assert fig.axes[0].get_xlabel() == "leading jet_pt [GeV]"
-
-
-def test_render_leading_background_pt_figure_none_without_background():
-    rows = make_multi_jet_background_rows()
-    assert render_leading_background_pt_figure(rows[ak.to_numpy(rows["signal"]) == 1], BACKGROUND_XSEC) is None

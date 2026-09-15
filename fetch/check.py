@@ -184,13 +184,7 @@ def summarize_dataset(label: str, rows: ak.Array, meta: dict) -> DatasetSummary:
 
 def _cut_region_summary(rows: ak.Array, label: str) -> DatasetSummary:
     """Summary table for a post-hoc jet selection (e.g. jets failing the
-    CalRatio cut), as opposed to a whole fetched dataset.
-
-    Reuses summarize_dataset's jet-level stats, but n_events/sum_weight_total
-    come from this subset itself (deduped to one row per event via
-    _first_occurrence_mask - see its docstring) rather than a fetch-time
-    sidecar, since a cut region has no sidecar of its own.
-    """
+    CalRatio cut), as opposed to a whole fetched dataset."""
     if len(rows) == 0:
         return summarize_dataset(label, rows, {})
     event_mask = _first_occurrence_mask(rows)
@@ -205,14 +199,7 @@ def _cut_region_summary(rows: ak.Array, label: str) -> DatasetSummary:
 
 
 def _first_occurrence_mask(rows: ak.Array) -> np.ndarray:
-    """Boolean mask picking one row per unique (dsid, event_idx) pair.
-
-    `rows` is one row per surviving jet, and event-level fields (like `mu`)
-    are broadcast to every jet of their event (see processing.py's
-    `per_event`). Histogramming such a field straight off `rows` would
-    implicitly reweight it by each event's surviving-jet count - use this
-    mask to dedup back down to one row per event first.
-    """
+    """Boolean mask picking one row per unique (dsid, event_idx) pair."""
     dsid = ak.to_numpy(rows["dsid"]).astype(np.int64)
     event_idx = ak.to_numpy(rows["event_idx"]).astype(np.int64)
     _, first_indices = np.unique(np.stack([dsid, event_idx], axis=1), axis=0, return_index=True)
@@ -223,9 +210,7 @@ def _first_occurrence_mask(rows: ak.Array) -> np.ndarray:
 
 def derive_histogram_arrays(rows: ak.Array) -> tuple[dict[str, np.ndarray], np.ndarray]:
     """Flat numpy array per histogram field, including the derived
-    n_nearby_tracks, plus the event_mask needed to weight `mu` correctly
-    (see `_first_occurrence_mask` - `mu` is event-level, not per-jet, so it's
-    deduped to one entry per event here rather than left one-per-jet)."""
+    n_nearby_tracks, plus the event_mask used to dedup event-level fields."""
     if len(rows) == 0:
         return {}, np.array([], dtype=bool)
 
@@ -245,14 +230,8 @@ def build_histogram_figure(
     field_name: str, series: list[tuple[str, np.ndarray, np.ndarray, str]], y_log: bool = False
 ) -> Figure:
     """One field's mcEventWeight-weighted, density-normalized histogram, with
-    one or more overlaid series as (label, values, weights, color).
-
-    Each series also gets its per-bin statistical uncertainty overlaid -
-    sqrt(sum(w_i^2)) in that bin, scaled by the same (total_weight * bin_width)
-    factor the density normalization itself uses - so an apparent
-    signal/background separation can be told apart from a bin-to-bin
-    fluctuation, especially in smaller populations like the cut-region plots.
-    """
+    one or more overlaid series as (label, values, weights, color) and a
+    per-bin statistical error bar on each."""
     fig, ax = plt.subplots(figsize=(5, 3.2))
     with np.errstate(invalid="ignore"):  # an empty series draws nothing
         for label, values, weights, color in series:
@@ -283,38 +262,18 @@ def build_histogram_figure(
 def _add_histogram_figures(
     figures: dict[str, Figure], field_name: str, series: list[tuple[str, np.ndarray, np.ndarray, str]]
 ) -> None:
-    """Adds one histogram figure for field_name, plus a log-y variant too for
-    jet_pt specifically - the weighted spectrum falls steeply enough that a
-    linear y-axis alone hides the tail (same reasoning as the background
-    jet_pt figures below), so both are kept rather than replacing one with
-    the other.
-    """
+    """Adds one histogram figure for field_name, plus a log-y variant too
+    for jet_pt specifically."""
     figures[field_name] = build_histogram_figure(field_name, series)
     if field_name == "jet_pt":
         figures[f"{field_name} (log y)"] = build_histogram_figure(field_name, series, y_log=True)
 
 
-def _leading_jet_rows(rows: ak.Array) -> ak.Array:
-    """The highest-pt jet row of each event, with events keyed by (dsid,
-    runNumber, eventNumber) - event_idx alone repeats across datasets that
-    share a dsid (e.g. different MC campaigns)."""
-    dsid = ak.to_numpy(rows["dsid"])
-    run = ak.to_numpy(rows["runNumber"])
-    event = ak.to_numpy(rows["eventNumber"])
-    order = np.lexsort((-ak.to_numpy(rows["jet_pt"]), event, run, dsid))
-    dsid, run, event = dsid[order], run[order], event[order]
-    first = np.ones(len(order), dtype=bool)
-    first[1:] = (dsid[1:] != dsid[:-1]) | (run[1:] != run[:-1]) | (event[1:] != event[:-1])
-    return rows[order[first]]
-
-
-def _filtered_background_pt_by_tag(
-    rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0, leading_only: bool = False
+def _background_leading_truth_pt_by_tag(
+    rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
 ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """Background jet_pt/cross-section weight, finite and pt>0 only, grouped
-    by JZ tag - so the stacked background jet_pt figure can show each
-    slice's contribution rather than just the pooled total. With
-    `leading_only`, each event contributes only its leading jet."""
+    """Background leading-truth-jet_pt/cross-section weight, one entry per
+    event, finite and pt>0 only, grouped by JZ tag."""
     if len(rows) == 0:
         return {}
 
@@ -322,10 +281,9 @@ def _filtered_background_pt_by_tag(
     bg = rows[~signal_mask]
     if len(bg) == 0:
         return {}
-    if leading_only:
-        bg = _leading_jet_rows(bg)
+    bg = bg[_first_occurrence_mask(bg)]
 
-    pt = ak.to_numpy(bg["jet_pt"])
+    pt = ak.to_numpy(bg["leading_truth_jet_pt"])
     weight = cross_section_weight(bg, background_xsec, luminosity_fb)
     tag = ak.to_numpy(bg["tag"])
     finite = np.isfinite(pt) & (pt > 0) & np.isfinite(weight)
@@ -339,73 +297,17 @@ def _filtered_background_pt_by_tag(
     }
 
 
-def render_background_pt_figures(
-    rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0, n_bins: int = 150
-) -> dict[str, Figure]:
-    """
-    Cross-section-weighted figures of background jet_pt, stacked by JZ
-    dataset, in all 4 combinations of linear/log x and y - so the axis-scale
-    tradeoff can be judged directly instead of picking one - plus two more
-    log-x/log-y variants with progressively more of the low-pt-hat slices
-    excluded (see the comment below).
-
-    - log x matters because JZ pt-hat thresholds are roughly geometrically
-      spaced and the pooled range spans a couple of decades - linear x gives
-      the low-pt slice boundaries (most of the statistics) almost no
-      resolution while wasting most of the axis on the sparse high-pt tail.
-    - log y matters because the weighted spectrum falls steeply - linear y
-      flattens everything but the lowest-pt slice into an invisible line.
-
-    Weighted by cross_section_weight (see samples.yaml's background_xsec),
-    NOT smoothed by this code - if the xsec weighting is done correctly, the
-    total (the stack's outer envelope) should come out smooth on its own
-    even though the individual slices aren't. Artificially smoothing the
-    plot here would hide a broken normalization instead of showing it.
-    """
-    pt_by_tag = _filtered_background_pt_by_tag(rows, background_xsec, luminosity_fb)
-    if not pt_by_tag:
-        return {}
-
-    figures = {
-        f"x_{'log' if x_log else 'linear'}_y_{'log' if y_log else 'linear'}":
-            build_background_pt_figure(pt_by_tag, x_log, y_log, n_bins)
-        for x_log in (False, True)
-        for y_log in (False, True)
-    }
-
-    # The lowest pt-hat slices carry by far the most weight (highest cross
-    # section), which on a log-log plot can visually swamp the higher
-    # slices even though they're already individually visible in the stack -
-    # these variants progressively drop them so the remaining slices' own
-    # shape is easier to read: JZ0 alone first, then JZ0-2 together.
-    for key, excluded_tags in (
-        ("x_log_y_log_excl_JZ0", {"JZ0"}),
-        ("x_log_y_log_excl_JZ0_JZ1_JZ2", {"JZ0", "JZ1", "JZ2"}),
-    ):
-        pt_by_tag_excl = {tag: v for tag, v in pt_by_tag.items() if tag not in excluded_tags}
-        if pt_by_tag_excl:
-            figures[key] = build_background_pt_figure(
-                pt_by_tag_excl, x_log=True, y_log=True, n_bins=n_bins
-            )
-
-    return figures
-
-
-def render_leading_background_pt_figure(
+def render_background_pt_figure(
     rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0, n_bins: int = 150
 ) -> Optional[Figure]:
-    """Log-log cross-section-weighted leading jet_pt, stacked by JZ dataset.
-
-    One entry per event, so each slice should sit mostly inside its own
-    truth pt-hat range and hand off cleanly to the next - the standard check
-    that the JZ slices stitch together. Unlike the every-jet figures, the
-    soft subleading/pileup jets every event carries don't pile up at low pt.
-    """
-    pt_by_tag = _filtered_background_pt_by_tag(rows, background_xsec, luminosity_fb, leading_only=True)
+    """One log-x/log-y, cross-section-weighted figure of background leading
+    truth jet_pt, stacked by JZ dataset. Returns None if there's no
+    background to plot."""
+    pt_by_tag = _background_leading_truth_pt_by_tag(rows, background_xsec, luminosity_fb)
     if not pt_by_tag:
         return None
     return build_background_pt_figure(
-        pt_by_tag, x_log=True, y_log=True, n_bins=n_bins, xlabel="leading jet_pt [GeV]"
+        pt_by_tag, x_log=True, y_log=True, n_bins=n_bins, xlabel="leading truth jet_pt [GeV]"
     )
 
 
@@ -429,17 +331,8 @@ def render_dataset_vs_background_figures(
     background_xsec: dict[int, dict],
     luminosity_fb: float = 1.0,
 ) -> dict[str, Figure]:
-    """
-    One weighted overlay per field: this signal dataset's own jets vs. the
-    total pooled JZ background - used on signal-dataset pages, since a
-    signal dataset no longer contains any background jets of its own to
-    compare against (query.py/processing.py now keep only LLP-matched jets
-    from signal datasets). The signal side uses raw mcEventWeight: a single
-    signal dataset is one dsid, so no cross-benchmark normalization is
-    needed here (that only matters when pooling multiple signal dsids - see
-    render_signal_vs_background_figures). The background side uses
-    cross_section_weight, since it pools multiple JZ slices.
-    """
+    """One weighted overlay per field: this signal dataset's own jets vs.
+    the total pooled JZ background."""
     if len(rows) == 0:
         return {}
     arrays, event_mask = derive_histogram_arrays(rows)
@@ -464,18 +357,8 @@ def render_dataset_vs_background_figures(
 def render_signal_vs_background_figures(
     aggregate_rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
 ) -> dict[str, Figure]:
-    """
-    All signal benchmarks combined vs. all JZ background combined, one
-    weighted overlay per field - the top-level check that the fetch is
-    producing sane, comparable signal and background populations.
-
-    Signal is weighted by mcEventWeight normalized per-dsid
-    (per_dsid_normalized_weight) so the many benchmark points combine
-    fairly despite their wildly different absolute weight scales.
-    Background is weighted by cross_section_weight, since JZ slices need
-    cross-section normalization to be comparable to each other (see
-    render_background_pt_figures).
-    """
+    """All signal benchmarks combined vs. all JZ background combined, one
+    weighted overlay per field."""
     if len(aggregate_rows) == 0:
         return {}
 
@@ -505,12 +388,7 @@ def render_signal_vs_background_figures(
 
 
 def _summary_table_rows(summary: DatasetSummary) -> list[tuple[str, str]]:
-    """The (label, value) pairs for a sample's summary table.
-
-    Warnings are deliberately not included here - the report renders them as
-    their own separate, colored block below the table rather than just
-    another row.
-    """
+    """The (label, value) pairs for a sample's summary table."""
     return [
         ("Events", f"{summary.n_events:,}"),
         ("Jets", f"{summary.n_jets:,}"),
@@ -588,25 +466,9 @@ def render_html_report(
     background_xsec: dict[int, dict],
     luminosity_fb: float = 1.0,
 ) -> None:
-    """Build the self-contained HTML report.
-
-    One panel per sample, all inlined in a single file, with a dropdown
-    switching between them: "All datasets" holds the pooled
-    signal-vs-background overview plus the background-pt spectrum variants,
-    "CalRatio cut region (failed)" holds the same pooled overview restricted
-    to jets that failed the CalRatio cut (high EMF - see
-    processing.py's compute_calratio_mask), so a real signal/background
-    separation in that smaller, cut-away population can be judged against its
-    statistical error bars (every histogram in this report carries them - see
-    build_histogram_figure) rather than mistaken for a bin-to-bin
-    fluctuation, and each dataset gets its own panel (signal datasets are
-    overlaid against the total pooled background, since a signal dataset no
-    longer carries any background jets of its own - see
-    render_dataset_vs_background_figures).
-
-    Panels are keyed by index rather than by label, since labels come from
-    dataset metadata and aren't guaranteed to be unique or safe as HTML ids.
-    """
+    """Build the self-contained HTML report: one panel per sample, plus an
+    "All datasets" overview and a "CalRatio cut region" panel, switched
+    between with a dropdown."""
     is_signal_mask = (
         ak.to_numpy(aggregate_rows["signal"]).astype(bool)
         if len(aggregate_rows) > 0
@@ -623,16 +485,10 @@ def render_html_report(
         progress.update(task, description="All datasets")
         aggregate_figures = {
             **render_signal_vs_background_figures(aggregate_rows, background_xsec, luminosity_fb),
-            **{
-                f"background jet_pt ({name.replace('_', ' ')})": fig
-                for name, fig in render_background_pt_figures(
-                    aggregate_rows, background_xsec, luminosity_fb
-                ).items()
-            },
         }
-        leading_pt_figure = render_leading_background_pt_figure(aggregate_rows, background_xsec, luminosity_fb)
-        if leading_pt_figure is not None:
-            aggregate_figures["background leading jet_pt (x log y log)"] = leading_pt_figure
+        background_pt_figure = render_background_pt_figure(aggregate_rows, background_xsec, luminosity_fb)
+        if background_pt_figure is not None:
+            aggregate_figures["background leading truth jet_pt"] = background_pt_figure
         panels.append(_panel_html("all", "All datasets", aggregate_summary, aggregate_figures))
         progress.advance(task)
 
@@ -688,14 +544,14 @@ def render_html_report(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fetch check report</title>
+<title>Fetch report</title>
 <style>{HTML_STYLE}</style>
 </head>
 <body>
-<div class="navbar">CalRatio BDT <span class="sub">fetch check</span></div>
+<div class="navbar">CalRatio BDT <span class="sub">fetch</span></div>
 <div class="hero">
   <div class="wrap">
-    <h1>Fetch check report</h1>
+    <h1>Fetch report</h1>
     <div class="meta">{html.escape(str(output_dir))}</div>
     <div class="meta">{len(dataset_summaries)} datasets &middot; {warning_note}</div>
   </div>
@@ -726,19 +582,9 @@ def write_check_report(
     background_xsec: dict[int, dict],
     luminosity_fb: float = 1.0,
 ) -> Optional[tuple[int, int]]:
-    """
-    Scan `rjbdt fetch`'s output parquet files in `output_dir` and write the
-    self-contained HTML report to `report_path`.
-
-    `background_xsec`/`luminosity_fb` are forwarded to cross_section_weight
-    for the background-pt and signal-vs-background figures - see
-    samples.yaml's `background_xsec` table and FetchConfig.luminosity_fb.
-
-    Returns `(n_datasets, n_warnings)`, or `None` if `output_dir` has no
-    fetch output to report on yet - a no-op rather than an error, since this
-    runs automatically at the end of every `rjbdt fetch` (see fetch/fetch.py)
-    and an empty output directory there isn't itself a failure.
-    """
+    """Scan `rjbdt fetch`'s output parquet files in `output_dir` and write the
+    self-contained HTML report to `report_path`. Returns `(n_datasets,
+    n_warnings)`, or `None` if there's no fetch output to report on yet."""
     stems = discover_dataset_stems(output_dir)
     if not stems:
         return None

@@ -1,5 +1,5 @@
 """Shared self-contained-HTML-report building blocks, used by fetch/check.py's
-fetch-check report, train/report.py's training report, and results/report.py's
+fetch report, train/report.py's training report, and results/report.py's
 BDT scan report.
 """
 
@@ -15,12 +15,7 @@ from matplotlib.figure import Figure  # noqa: E402
 
 
 def figure_to_data_uri(fig: Figure, dpi: int = 100) -> str:
-    """Render one figure to a base64 PNG data URI, and close it.
-
-    Inlining every plot as a data URI is what keeps the report a single
-    self-contained file - it can be copied or emailed on its own, with no
-    sidecar image directory to keep alongside it.
-    """
+    """Render one figure to a base64 PNG data URI, and close it."""
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight")
     plt.close(fig)
@@ -34,23 +29,8 @@ def build_background_pt_figure(
     pt_by_tag: dict[str, tuple[np.ndarray, np.ndarray]], x_log: bool, y_log: bool, n_bins: int,
     xlabel: str = "jet_pt [GeV]",
 ) -> Figure:
-    """One axis-scale variant of the background jet_pt histogram figure,
-    stacked by JZ tag so each slice's contribution to the pooled spectrum is
-    visible rather than just the combined total.
-
-    The linear-x variants are zoomed to [0, LINEAR_X_MAX_PT] - a linear axis
-    spanning the full pooled range (up to a few TeV) squeezes every JZ slice
-    boundary into a sliver near zero, which is the exact problem log-x is
-    meant to avoid; zooming in is the only way a linear-x plot says anything
-    useful. Binning is restricted to that window too, not just the axis
-    limits, so the bin width - and thus the resolution you actually see -
-    matches the zoomed range instead of being set by the full-range span.
-
-    The total stack height gets a statistical error bar per bin - sqrt(sum of
-    weight^2) pooled across every JZ tag, since the stack's outer envelope
-    (not any one slice) is the actual background prediction this figure is
-    checking the shape of.
-    """
+    """One axis-scale variant of the background jet_pt histogram, stacked by
+    JZ tag, with a statistical error bar on the total stack height."""
     all_pt = np.concatenate([pt for pt, _weight in pt_by_tag.values()])
     all_weight = np.concatenate([weight for _pt, weight in pt_by_tag.values()])
     if x_log:
@@ -86,6 +66,56 @@ def build_background_pt_figure(
         ax.set_xlim(0.0, LINEAR_X_MAX_PT)
     if y_log:
         ax.set_yscale("log")
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(r"$\Sigma$ mcEventWeight / bin")
+    ax.set_title(f"x {'log' if x_log else 'linear'}, y {'log' if y_log else 'linear'}")
+    ax.legend(fontsize=7, ncol=3)
+    fig.tight_layout()
+    return fig
+
+
+def build_prebinned_background_pt_figure(
+    hist_by_tag: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]],
+    x_log: bool, y_log: bool, xlabel: str = "jet_pt [GeV]",
+) -> Figure:
+    """The same stacked background jet_pt figure as above, but from
+    pre-summed histograms rather than individual jets."""
+    tags = sorted(hist_by_tag)
+    edges = hist_by_tag[tags[0]][0]
+    centers = 0.5 * (edges[:-1] + edges[1:])
+
+    occupied = np.flatnonzero(sum(hist_by_tag[tag][1] for tag in tags) > 0)
+    x_limits = (edges[occupied[0]], edges[occupied[-1] + 1]) if occupied.size else None
+    cmap = plt.get_cmap("viridis")
+    colors = [cmap(i / max(len(tags) - 1, 1)) for i in range(len(tags))]
+
+    fig, ax = plt.subplots(figsize=(9, 5.5))
+    bottom = np.zeros(len(centers))
+    for tag, color in zip(tags, colors):
+        counts = hist_by_tag[tag][1]
+        ax.bar(edges[:-1], counts, width=np.diff(edges), bottom=bottom,
+               align="edge", color=color, label=tag, linewidth=0)
+        bottom = bottom + counts
+
+    total_sum_w_sq = sum(hist_by_tag[tag][2] for tag in tags)
+    ax.errorbar(
+        centers, bottom, yerr=np.sqrt(total_sum_w_sq),
+        fmt="none", ecolor="#edeff1", elinewidth=1, capsize=2,
+    )
+    if x_log:
+        ax.set_xscale("log")
+        if x_limits is not None:
+            ax.set_xlim(*x_limits)
+    else:
+        ax.set_xlim(0.0, LINEAR_X_MAX_PT)
+    if y_log:
+        ax.set_yscale("log")
+        positive = np.concatenate(
+            [counts[counts > 0] for _edges, counts, _sq in hist_by_tag.values()]
+            or [np.array([1.0])]
+        )
+        if positive.size:
+            ax.set_ylim(positive.min() / 2.0, bottom.max() * 2.0)
     ax.set_xlabel(xlabel)
     ax.set_ylabel(r"$\Sigma$ mcEventWeight / bin")
     ax.set_title(f"x {'log' if x_log else 'linear'}, y {'log' if y_log else 'linear'}")

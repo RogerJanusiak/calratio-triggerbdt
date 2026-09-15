@@ -2,12 +2,14 @@
 Unified CLI entry point for this repo's tools.
 
     rjbdt train ...        - train the veto BDT (see train/train.py)
-    rjbdt fetch ...         - fetch BDT training parquet, then write a check
+    rjbdt fetch ...         - fetch BDT training parquet, then write a fetch
                               report by default (see fetch/fetch.py, fetch/check.py)
     rjbdt fetch clear ...   - delete fetch's output files (see fetch/clear.py)
     rjbdt results ...       - score the veto BDT and current trigger emulation
                               on held-out data and write a report (see
                               results/results.py)
+    rjbdt pages ...         - combine the fetch/train/results reports into
+                              one small static site (see pages/pages.py)
 """
 
 from pathlib import Path
@@ -17,12 +19,14 @@ import typer
 
 from fetch.clear import clear as run_clear
 from fetch.fetch import DEFAULT_CONFIG_FILE, fetch as run_fetch
+from pages.pages import pages as run_pages
 from results.results import results as run_results
 from train.train import train as run_train
 
 app = typer.Typer()
 app.command("train")(run_train)
 app.command("results")(run_results)
+app.command("pages")(run_pages)
 
 fetch_app = typer.Typer()
 fetch_app.command("clear")(run_clear)
@@ -54,26 +58,21 @@ def fetch_callback(
         help="Only fetch datasets whose DID contains this substring (e.g. 'JZ4')",
     ),
     report_path: Path = typer.Option(
-        Path("fetch_check_report.html"),
+        Path("fetch_report.html"),
         "--report-path",
         "-r",
-        help="Where to write the fetch check report (self-contained HTML)",
+        help="Where to write the fetch report (self-contained HTML)",
     ),
     report: bool = typer.Option(
         True,
         "--report/--no-report",
-        help="Write the fetch check report after fetching (on by default)",
+        help="Write the fetch report after fetching (on by default)",
     ),
     verbosity: int = typer.Option(
         0, "--verbose", "-v", count=True, help="-v for INFO, -vv for DEBUG"
     ),
 ):
     """Fetch BDT training parquet for every dataset in the YAML config."""
-    # A Click/Typer group callback always runs before its subcommand (e.g.
-    # `clear`) - invoke_without_command=True only makes a subcommand
-    # optional, it doesn't skip this callback when one IS given. So this
-    # guard is required: without it, `rjbdt fetch clear ...` would run a
-    # full fetch before clear ever ran.
     if ctx.invoked_subcommand is not None:
         return
     run_fetch(

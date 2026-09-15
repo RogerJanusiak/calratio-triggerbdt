@@ -13,7 +13,7 @@ Instead of a hard "is there any non-pileup track within dR" cut, this BDT takes 
   - `train` - randomly splits rows into train/validation (`VAL_FRAC=0.2`), trains an XGBoost booster with early stopping, saves the model, and (by default) writes the training report - see below.
 - `report.py` - the training report:
   - Four diagnostic figures: the eval-metric curve (train vs val per boosting round), the model-score distribution split by signal/background and train/val (the overtraining check - a class's train and val histograms visibly diverging means the model memorized training rows), a weighted ROC-style curve (signal efficiency vs background acceptance on the held-out val split, computed by `weighted_roc_curve`), and XGBoost's feature importance.
-  - `render_training_report` - writes a single self-contained HTML file (plots inlined as base64 PNGs, same approach as [`rjbdt fetch`'s check report](../README.md#rjbdt-fetch---pull-training-data-from-servicex)) with a run summary table, the plots, and the full training log.
+  - `render_training_report` - writes a single self-contained HTML file (plots inlined as base64 PNGs, same approach as [`rjbdt fetch`'s fetch report](../README.md#rjbdt-fetch---pull-training-data-from-servicex)) with a run summary table, the plots, and the full training log.
 
 See the repo-level [README](../README.md) for install instructions.
 

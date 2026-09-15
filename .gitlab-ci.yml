@@ -1,5 +1,6 @@
 stages:
   - test
+  - deploy
 
 test:
   stage: test
@@ -35,3 +36,21 @@ test:
     expire_in: 1 week
     paths:
       - test-output/servicex_vs_parquet/
+pages:
+  stage: deploy
+  image: alpine:latest
+  # `pages: true` is what actually marks this as a Pages-deploying job on
+  # GitLab 17.0+ (the job no longer needs to be named "pages" for that, but
+  # it's kept here too for older GitLab versions that still key off the
+  # name). `publish`/`artifacts.paths` are both listed for the same reason -
+  # newer GitLab auto-appends `public` to artifacts.paths from `publish`,
+  # older GitLab needs artifacts.paths spelled out explicitly.
+  pages: true
+  publish: public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - test -d public || (echo "No public/ directory committed yet - run 'rjbdt pages' and commit its output first" && exit 1)
+  artifacts:
+    paths:
+      - public

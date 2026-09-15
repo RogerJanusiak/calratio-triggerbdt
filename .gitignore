@@ -3,10 +3,12 @@ calratiobdt.egg-info
 __pycache__
 .vscode
 log.log
-fetch_check_report.pdf
 veto_bdt_xgb.json
+fetch_report.html
 fetch_check_report.html
 train_report.html
 servicex.yaml
 test-output/
 results_report*
+.mcp.json
+results_checkpoints/

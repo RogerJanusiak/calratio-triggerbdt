@@ -48,7 +48,7 @@ samples:
     - mc23_13p6TeV:mc23_13p6TeV.571258.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS700_ct3400.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 12 files, 150,000 events (12,500/file avg)
 
   background:
-    - mc23_13p6TeV:mc23_13p6TeV.801165.Py8EG_A14NNPDF23LO_jj_JZ0.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 1,149 files, 148,849 events (130/file avg)
+    # - mc23_13p6TeV:mc23_13p6TeV.801165.Py8EG_A14NNPDF23LO_jj_JZ0.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 1,149 files, 148,849 events (130/file avg) # We make a 30 GeV Cut so this is not needed
     - mc23_13p6TeV:mc23_13p6TeV.801166.Py8EG_A14NNPDF23LO_jj_JZ1.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 1,202 files, 263,870 events (220/file avg)
     - mc23_13p6TeV:mc23_13p6TeV.801167.Py8EG_A14NNPDF23LO_jj_JZ2.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 1,245 files, 1,367,901 events (1,099/file avg)
     - mc23_13p6TeV:mc23_13p6TeV.801168.Py8EG_A14NNPDF23LO_jj_JZ3.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 2,760 files, 18,789,053 events (6,808/file avg)

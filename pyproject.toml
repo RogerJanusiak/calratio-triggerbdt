@@ -31,7 +31,7 @@ dev = ["pytest", "scipy"]
 rjbdt = "rjbdt:app"
 
 [tool.setuptools]
-packages = ["core", "fetch", "train", "results"]
+packages = ["core", "fetch", "train", "results", "pages"]
 py-modules = ["rjbdt"]
 
 [tool.pytest.ini_options]

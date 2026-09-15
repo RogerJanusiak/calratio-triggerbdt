@@ -127,10 +127,6 @@ def test_fetch_parquet_matches_raw_servicex_output_for_background_dataset(tmp_pa
             failures.append(f"{field}: values differ element-by-element")
             continue
 
-        # The comparison the plot is actually showing: the two distributions
-        # must be statistically indistinguishable, not just paired-equal -
-        # this is what would catch a real divergence if the element-order
-        # assumption above ever stops holding (e.g. a future multi-file run).
         _, p_value = ks_2samp(raw_finite, parquet_finite)
         if p_value <= KS_P_VALUE_MIN:
             failures.append(f"{field}: KS test p={p_value:.4g}, distributions diverge")

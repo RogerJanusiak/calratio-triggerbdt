@@ -30,6 +30,17 @@ def iter_chunks(files, config: FetchConfig, dataset: str):
     logging.info(f"Read {seen:,} events from {dataset}")
 
 
+def file_num_entries(file) -> int:
+    """One file's event count, read from the TTree's metadata only."""
+    return uproot.open(file)["atlas_xaod_tree"].num_entries  # type: ignore
+
+
+def leading_truth_jet_pt(chunk) -> np.ndarray:
+    """Per-event leading truth jet pT in GeV; NaN for an event with no truth jets."""
+    leading = ak.max(chunk["truth_jet_pt"], axis=1)
+    return ak.to_numpy(ak.fill_none(leading, np.nan)).astype(np.float64)
+
+
 def score_tracks(chunk, model: xgb.Booster):
     """Run the track-pileup BDT on every track; returns jagged per-event scores."""
     n_tracks = ak.num(chunk["track_pt"], axis=1)
@@ -66,11 +77,7 @@ def build_jets(chunk):
 
 
 def build_tracks(chunk, track_scores):
-    """
-    Zip track kinematics into a vector-aware record array with its BDT score.
-
-    Stored as raw_theta - a field named "theta" would corrupt vector's deltaR().
-    """
+    """Zip track kinematics into a vector-aware record array with its BDT score."""
     delta_z0 = chunk["track_z0"] + chunk["track_vz"] - chunk["track_pv_z"]
     tracks = vector.zip(
         {"pt": chunk["track_pt"], "eta": chunk["track_eta"], "phi": chunk["track_phi"]}
@@ -92,19 +99,9 @@ def match_tracks_to_jets(jets, tracks, dr_cut: float):
 
 
 def summarize_nearby_tracks(nearby_tracks, nearby_dR):
-    """
-    Fixed-length, per-jet summary of a jet's nearby tracks: how many there
-    are, and the min/max/mean of their track-pileup-BDT scores plus the
-    min dR - the training features a hard dR-veto BDT actually needs,
-    computed once here rather than downstream on every training run.
-
-    ``nearby_tracks``/``nearby_dR`` are still event-nested at this point
-    (shape event x jet x nearby-track - see match_tracks_to_jets), so the
-    reduction is over axis=2, the innermost (track) axis. A jet with no
-    nearby tracks reduces to None here, which fill_none turns into NaN -
-    XGBoost handles NaN natively as a missing value rather than a
-    fabricated finite number.
-    """
+    """Per-jet summary of its nearby tracks: count, min/max/mean track-pileup
+    score, and min dR. Missing values (a jet with no nearby tracks) come back
+    as NaN."""
     n_tracks = ak.num(nearby_dR, axis=2)
     min_track_score = ak.fill_none(ak.min(nearby_tracks.score, axis=2), np.nan)
     max_track_score = ak.fill_none(ak.max(nearby_tracks.score, axis=2), np.nan)

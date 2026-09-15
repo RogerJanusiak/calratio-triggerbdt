@@ -8,11 +8,15 @@ from typing import Optional
 import yaml
 
 
-# TODO: Remove this default dir and raise an error if the user doesn't add default and doesn't put on in the command
-DEFAULT_MODEL_PATH = Path("/Users/rogerjanusiak/Documents/Physics/Trigger/calratioemulation/training/current_models/track_pileup_xgb.json")
+DEFAULT_MODEL_PATH = (
+    Path(__file__).resolve().parent.parent.parent
+    / "calratioemulation/training/current_models/track_pileup_xgb.json"
+)
 DEFAULT_OUTPUT_DIR = Path("/Users/rogerjanusiak/Documents/Physics/Data/QCDTraining")
 DEFAULT_CONFIG_FILE = Path(__file__).resolve().parent / "samples.yaml"
 DEFAULT_VETO_MODEL_PATH = Path("veto_bdt_xgb.json")  # rjbdt train's own default --output
+
+TRUTH_JET_CONTAINER = "AntiKt4TruthJets"
 
 # Top-level keys load_config handles specially, not plain FetchConfig fields.
 _SPECIAL_KEYS = {"samples", "num_files_overrides", "signal", "background"}
@@ -155,12 +159,7 @@ class PlanItem:
 def build_fetch_plan(
     datasets: list[tuple[str, bool]], config: FetchConfig
 ) -> tuple[list[PlanItem], int]:
-    """
-    Plan each dataset's output path, skipping ones already fetched before
-    they're ever submitted to ServiceX.
-
-    Returns (plan, n_skipped).
-    """
+    """Plan each dataset's output path, skipping ones already fetched. Returns (plan, n_skipped)."""
     plan: list[PlanItem] = []
     n_skip = 0
 
