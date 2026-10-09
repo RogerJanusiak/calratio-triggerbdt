@@ -84,6 +84,7 @@ def load_data(
         {
             "event_idx": ak.to_numpy(data["event_idx"]),
             "dsid": ak.to_numpy(data["dsid"]),
+            "is_signal": ak.to_numpy(data["is_signal"]),
             "runNumber": ak.to_numpy(data["runNumber"]),
             "eventNumber": ak.to_numpy(data["eventNumber"]),
             "jet_pt": ak.to_numpy(data["jet_pt"]),
@@ -202,8 +203,11 @@ def compute_training_weights(
 ) -> np.ndarray:
     """Per-row training weight: signal flat at 1.0, background via
     cross_section_weight unless `weight_background` is False, in which case
-    background is also flat at 1.0."""
+    background is also flat at 1.0. Background-labelled rows from signal datasets
+    (jets near non-fiducial LLPs) have no cross section and stay flat at 1.0."""
     is_background = (df[LABEL] == 0).to_numpy()
+    if "is_signal" in df:
+        is_background &= ~df["is_signal"].astype(bool).to_numpy()
     weight = np.ones(len(df))
     if weight_background and is_background.any():
         background_rows = ak.Array({

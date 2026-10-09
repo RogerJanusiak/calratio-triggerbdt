@@ -269,6 +269,13 @@ def _add_histogram_figures(
         figures[f"{field_name} (log y)"] = build_histogram_figure(field_name, series, y_log=True)
 
 
+def _from_background_dataset(rows: ak.Array) -> np.ndarray:
+    """Mask of rows from background datasets. Not the same as `signal == 0`:
+    jets near non-fiducial LLPs are label 0 but come from signal datasets,
+    which have no cross section to weight by."""
+    return ak.to_numpy(rows["is_signal"]) == 0
+
+
 def _background_leading_truth_pt_by_tag(
     rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
 ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
@@ -277,8 +284,7 @@ def _background_leading_truth_pt_by_tag(
     if len(rows) == 0:
         return {}
 
-    signal_mask = ak.to_numpy(rows["signal"]).astype(bool)
-    bg = rows[~signal_mask]
+    bg = rows[_from_background_dataset(rows)]
     if len(bg) == 0:
         return {}
     bg = bg[_first_occurrence_mask(bg)]
@@ -362,9 +368,8 @@ def render_signal_vs_background_figures(
     if len(aggregate_rows) == 0:
         return {}
 
-    is_signal = ak.to_numpy(aggregate_rows["signal"]).astype(bool)
-    signal_rows = aggregate_rows[is_signal]
-    background_rows = aggregate_rows[~is_signal]
+    signal_rows = aggregate_rows[ak.to_numpy(aggregate_rows["signal"]).astype(bool)]
+    background_rows = aggregate_rows[_from_background_dataset(aggregate_rows)]
 
     signal_weight = per_dsid_normalized_weight(signal_rows) if len(signal_rows) > 0 else np.array([])
     background_weight = (
@@ -469,12 +474,11 @@ def render_html_report(
     """Build the self-contained HTML report: one panel per sample, plus an
     "All datasets" overview and a "CalRatio cut region" panel, switched
     between with a dropdown."""
-    is_signal_mask = (
-        ak.to_numpy(aggregate_rows["signal"]).astype(bool)
+    background_rows = (
+        aggregate_rows[_from_background_dataset(aggregate_rows)]
         if len(aggregate_rows) > 0
-        else np.array([], dtype=bool)
+        else aggregate_rows
     )
-    background_rows = aggregate_rows[~is_signal_mask] if len(aggregate_rows) > 0 else aggregate_rows
 
     options = ['    <option value="all">All datasets</option>']
     panels: list[str] = []

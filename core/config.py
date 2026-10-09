@@ -37,6 +37,11 @@ class FetchConfig:
     track_jet_delta_r: float = 0.4  # tracks within this dR of a jet
     llp_jet_delta_r: float = 0.4  # jet within this dR of an LLP -> signal
 
+    llp_lxy_min: float = 2000.0  # mm
+    llp_lxy_max: float = 3800.0  # mm
+    llp_pt_min: float = 30.0  # GeV
+    llp_abs_eta_max: float = 1.4
+
     # --- limits: per-dataset volume limits, for quick test runs ---
     num_files: Optional[int] = 1
     max_events: Optional[int] = 10000

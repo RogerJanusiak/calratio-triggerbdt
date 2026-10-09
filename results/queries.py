@@ -10,6 +10,7 @@ from func_adl_servicex_xaodr25 import FADLStream, FuncADLQueryPHYS, cpp_float
 from func_adl_servicex_xaodr25.xAOD.eventinfo_v1 import EventInfo_v1
 from func_adl_servicex_xaodr25.xAOD.jet_v1 import Jet_v1
 from func_adl_servicex_xaodr25.xAOD.trackparticle_v1 import TrackParticle_v1
+from func_adl_servicex_xaodr25.xAOD.truthparticle_v1 import TruthParticle_v1
 from func_adl_servicex_xaodr25.xAOD.vertex_v1 import Vertex_v1
 
 from core.config import TRUTH_JET_CONTAINER, FetchConfig, parse_dataset
@@ -30,9 +31,10 @@ class TopLevelEvent:
     tracks: FADLStream[TrackParticle_v1]
     primary_vertices: FADLStream[Vertex_v1]
     truth_jets: FADLStream[Jet_v1]
+    llps: FADLStream[TruthParticle_v1]
 
 
-def get_full_query(jet_container: str = "AntiKt4EMTopoJets"):
+def get_full_query(jet_container: str = "AntiKt4EMTopoJets", is_signal: bool = False):
     query = FuncADLQueryPHYS()
     query_preselection = query.Select(
         lambda e: TopLevelEvent(
@@ -43,6 +45,11 @@ def get_full_query(jet_container: str = "AntiKt4EMTopoJets"):
             tracks=e.TrackParticles("InDetTrackParticles", calibrate=False),
             primary_vertices=e.Vertices("PrimaryVertices"),
             truth_jets=e.Jets(TRUTH_JET_CONTAINER, calibrate=False),
+            llps=(
+                e.TruthParticles("TruthBSMWithDecayParticles").Where(
+                    lambda t: t.absPdgId() == 35
+                )
+            ),
         )
     )
 
@@ -58,8 +65,50 @@ def get_full_query(jet_container: str = "AntiKt4EMTopoJets"):
             ),
             primary_vertices=e.primary_vertices,
             truth_jets=e.truth_jets,
+            llps=e.llps,
         )
     )
+
+    if is_signal:
+        return query_preselection.Select(
+            lambda e: {
+                "mcEventWeight": e.event_info.mcEventWeight(0),
+                "mu": e.event_info.averageInteractionsPerCrossing(),
+
+                "jet_pt": [j.pt() / 1000.0 for j in e.jets],
+                "jet_eta": [j.eta() for j in e.jets],
+                "jet_phi": [j.phi() for j in e.jets],
+                "jet_timing": [j.getAttribute[cpp_float]("Timing") for j in e.jets],
+                "jet_width": [j.getAttribute[cpp_float]("Width") for j in e.jets],
+                "jet_emf": [j.getAttribute[cpp_float]("EMFrac") for j in e.jets],
+            
+                "truth_jet_pt": [j.pt() / 1000.0 for j in e.truth_jets],
+
+                "llp_pt": [p.pt() / 1000.0 for p in e.llps],
+                "llp_eta": [p.eta() for p in e.llps],
+                "llp_phi": [p.phi() for p in e.llps],
+                "llp_Lxy": [
+                    p.decayVtx().perp() if p.hasDecayVtx() else 0.0 for p in e.llps
+                ],
+
+                "track_pt": [t.pt() / 1000.0 for t in e.tracks],
+                "track_eta": [t.eta() for t in e.tracks],
+                "track_phi": [t.phi() for t in e.tracks],
+                "track_d0": [t.d0() for t in e.tracks],
+                "track_z0": [t.z0() for t in e.tracks],
+                "track_theta": [t.theta() for t in e.tracks],
+                "track_qOverP": [t.qOverP() for t in e.tracks],
+                "track_vz": [t.vz() for t in e.tracks],
+                "track_pv_z": [
+                    (
+                        e.primary_vertices.Where(lambda v: v.vertexType() == 1).First().z()
+                        if e.primary_vertices.Where(lambda v: v.vertexType() == 1).Count() > 0
+                        else -999.0
+                    )
+                    for t in e.tracks
+                ],
+            }
+        )
 
     return query_preselection.Select(
         lambda e: {
@@ -107,7 +156,7 @@ def build_samples(config: FetchConfig) -> list[Sample]:
             Sample(
                 Name=dataset_name(i, info.tag),
                 Dataset=sx_dataset.Rucio(dataset, num_files=config.num_files_for(dataset)),
-                Query=get_full_query(config.jet_container),
+                Query=get_full_query(config.jet_container, info.is_signal),
             )
         )
     return samples

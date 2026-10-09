@@ -7,7 +7,7 @@ import awkward as ak
 import numpy as np
 
 from core.config import FetchConfig, parse_dataset
-from core.processing import leading_truth_jet_pt
+from core.processing import leading_truth_jet_pt, llp_fiducial_mask
 from core.weighting import PB_TO_FB
 
 import results.base_emulation as base_emulation
@@ -19,6 +19,15 @@ from results.utils import WeightedCounter
 JET_PT_CUT = 30
 
 JET_PT_BINS = np.logspace(np.log10(20.0), np.log10(10_000.0), 126)
+
+
+def _llp_fiducial_params(config: FetchConfig) -> dict:
+    return {
+        "lxy_min": config.llp_lxy_min,
+        "lxy_max": config.llp_lxy_max,
+        "pt_min": config.llp_pt_min,
+        "abs_eta_max": config.llp_abs_eta_max,
+    }
 
 
 def _merge_into(accumulator: dict, result: Optional[dict]) -> None:
@@ -126,6 +135,7 @@ def _process_file(
     checkpoint_dir=None,
     veto_model_path=None,
     track_model_path=None,
+    config: Optional[FetchConfig] = None,
 ) -> Optional[dict]:
     """Score one file's rows from one dataset's held-out window - the unit of
     work a ProcessPoolExecutor worker gets. Returns a raw, unscaled partial
@@ -133,7 +143,7 @@ def _process_file(
     try:
         if veto_model_path is not None:
             _ensure_models(veto_model_path, track_model_path)
-        result = _score_file(dataset, is_signal, file, event_offset, all_events, score_cuts)
+        result = _score_file(dataset, is_signal, file, event_offset, all_events, score_cuts, config)
         if checkpoint_dir is not None:
             checkpoint.write(checkpoint_dir, name, dataset, file, result)
         return result
@@ -141,9 +151,15 @@ def _process_file(
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
-def _score_file(dataset, is_signal, file, event_offset, all_events, score_cuts) -> Optional[dict]:
-    """Score one file, a batch of events at a time, to bound peak memory."""
+def _score_file(
+    dataset, is_signal, file, event_offset, all_events, score_cuts, config: Optional[FetchConfig] = None
+) -> Optional[dict]:
+    """Score one file, a batch of events at a time, to bound peak memory.
+    Signal events are restricted to those with at least one fiducial LLP
+    (see llp_fiducial_mask), so the efficiency denominator and numerator
+    both count only those events."""
     info = parse_dataset(dataset, is_signal)
+    config = config or FetchConfig()
 
     trigger_counter = WeightedCounter()
     veto_counter = WeightedCounter(len(score_cuts))
@@ -153,6 +169,11 @@ def _score_file(dataset, is_signal, file, event_offset, all_events, score_cuts) 
     any_rows = False
 
     for rows in queries.iter_windowed_batches(file, event_offset, all_events):
+        if is_signal:
+            has_fiducial_llp = ak.to_numpy(ak.any(llp_fiducial_mask(rows, config), axis=1))
+            rows = rows[has_fiducial_llp]
+            if len(rows) == 0:
+                continue
         any_rows = True
         rows = ak.with_field(rows, info.dsid, "dsid")
         rows = ak.with_field(rows, info.tag, "tag")
@@ -229,7 +250,7 @@ def run_scan(
         checkpoint_dir = Path(checkpoint_dir)
         checkpoint.check_manifest(checkpoint_dir, checkpoint.manifest_for(
             score_cuts, all_events, veto_emulation.veto_model_path, JET_PT_CUT,
-            JET_PT_BINS))
+            JET_PT_BINS, llp_fiducial=_llp_fiducial_params(config)))
 
     # One job per file (post-filtering), grouped by the dataset it belongs
     # to so completed file results can be merged and, once a dataset's last
@@ -341,7 +362,7 @@ def run_scan(
 
     file_totals = {name: total for name, _d, _s, _f, _o, total in jobs}
     task_args = (all_events, score_cuts, checkpoint_dir,
-                 veto_emulation.veto_model_path, veto_emulation.track_model_path)
+                 veto_emulation.veto_model_path, veto_emulation.track_model_path, config)
 
     for name, result in _run_on_process_pool(jobs, task_args, max_workers, on_worker_activity):
         pending_counts[name] -= 1

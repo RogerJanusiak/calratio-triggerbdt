@@ -47,16 +47,30 @@ def path_for(checkpoint_dir: Path, dataset_name: str, file) -> Path:
     return Path(checkpoint_dir) / dataset_name / _file_key(file)
 
 
-def manifest_for(score_cuts, all_events: bool, veto_model, jet_pt_cut, jet_pt_bins=None) -> dict:
-    return {
+def manifest_for(
+    score_cuts, all_events: bool, veto_model, jet_pt_cut, jet_pt_bins=None, llp_fiducial=None
+) -> dict:
+    """The settings a scan's checkpoints depend on. check_manifest refuses to
+    resume if any of them changed, since per-file results scored under
+    different settings can't be added together.
+
+    jet_pt_bins: histograms only add if they share bin edges.
+    llp_fiducial: the LLP selection (Lxy window, pt, |eta|) that decides which
+    signal events count towards the efficiency.
+    """
+    manifest = {
         "score_cuts": [float(c) for c in np.asarray(score_cuts)],
         "all_events": bool(all_events),
         "veto_model": str(veto_model),
         "jet_pt_cut": float(jet_pt_cut),
-        # Histograms from different files are only addable if they share
-        # edges, so a change to them invalidates existing checkpoints too.
-        "jet_pt_bins": None if jet_pt_bins is None else [float(b) for b in jet_pt_bins],
+        "jet_pt_bins": None,
+        "llp_fiducial": None,
     }
+    if jet_pt_bins is not None:
+        manifest["jet_pt_bins"] = [float(b) for b in jet_pt_bins]
+    if llp_fiducial is not None:
+        manifest["llp_fiducial"] = {name: float(v) for name, v in llp_fiducial.items()}
+    return manifest
 
 
 def check_manifest(checkpoint_dir: Path, manifest: dict) -> None:

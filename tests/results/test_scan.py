@@ -102,8 +102,34 @@ def test_process_file_returns_a_raw_unscaled_partial_result():
     assert result["jet_pt_sum_w_sq"].sum() == pytest.approx(1.0 + 4.0 + 9.0)
 
 
-def test_process_file_omits_jet_pt_and_jet_weight_for_signal():
+def _fake_signal_rows(lxy):
     rows = _fake_rows()
+    for name, value in (("llp_pt", 40.0), ("llp_eta", 0.0), ("llp_phi", 0.0)):
+        rows = ak.with_field(rows, [[value]] * 3, name)
+    return ak.with_field(rows, [[x] for x in lxy], "llp_Lxy")
+
+
+def test_process_file_signal_counts_only_events_with_a_fiducial_llp():
+    # Event 1's LLP decays at Lxy=500 mm, outside the 2000-3800 mm window,
+    # so it leaves both the efficiency denominator and numerator.
+    rows = _fake_signal_rows([3000.0, 500.0, 3000.0])
+    kept = rows[[True, False, True]]
+    scored_rows = ak.with_field(kept, [[0.1], [0.2, 0.7]], "bdt_score")
+    base_result = {"passed": ak.Array([True, True])}
+
+    with patch("results.scan.queries.iter_windowed_batches", return_value=iter([rows])), \
+         patch("results.scan.base_emulation.apply_emulation", return_value=base_result), \
+         patch("results.scan.veto_emulation.score", return_value=scored_rows):
+        result = _process_file(
+            name="0001_sig", dataset="mc.999999.mH1000_mS100_ct1000.deriv",
+            is_signal=True, file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+        )
+
+    assert result["raw_sum_of_weights"] == pytest.approx(4.0)  # weights 1 + 3
+
+
+def test_process_file_omits_jet_pt_and_jet_weight_for_signal():
+    rows = _fake_signal_rows([3000.0, 3000.0, 3000.0])
     scored_rows = ak.with_field(rows, [[0.1], [0.9], [0.2, 0.7]], "bdt_score")
     base_result = {"passed": ak.Array([True, False, True])}
 

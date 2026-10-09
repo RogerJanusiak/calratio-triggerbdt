@@ -8,6 +8,7 @@ from core.processing import (
     build_jets,
     build_tracks,
     leading_truth_jet_pt,
+    llp_fiducial_mask,
     match_tracks_to_jets,
     score_tracks,
     summarize_nearby_tracks,
@@ -19,17 +20,26 @@ def chunk_weight_sum(chunk) -> float:
     return float(ak.sum(chunk["mcEventWeight"]))
 
 
-def compute_signal_label(chunk, jets, config: FetchConfig, info: DatasetInfo):
-    """Per-jet signal label: True where a jet is within llp_jet_delta_r of an LLP."""
-    if not info.is_signal:
-        return jets.pt < 0  # all False, same jagged structure
-
+def _jets_near_llps(chunk, jets, config: FetchConfig, llp_mask=None):
+    """Per-jet flag: True where a jet is within llp_jet_delta_r of an LLP
+    (only those selected by `llp_mask`, if given)."""
     llps = vector.zip(
         {"pt": chunk["llp_pt"], "eta": chunk["llp_eta"], "phi": chunk["llp_phi"]}
     )
+    if llp_mask is not None:
+        llps = llps[llp_mask]
     llp_pairs = ak.cartesian({"jet": jets, "llp": llps}, axis=1, nested=True)
     dR_llp = llp_pairs["jet"].deltaR(llp_pairs["llp"])
     return ak.fill_none(ak.any(dR_llp < config.llp_jet_delta_r, axis=-1), False)
+
+
+def compute_signal_label(chunk, jets, config: FetchConfig, info: DatasetInfo):
+    """Per-jet signal label: True where a jet is within llp_jet_delta_r of a
+    fiducial LLP (see llp_fiducial_mask). Jets near non-fiducial LLPs are False."""
+    if not info.is_signal:
+        return jets.pt < 0  # all False, same jagged structure
+
+    return _jets_near_llps(chunk, jets, config, llp_fiducial_mask(chunk, config))
 
 
 def compute_calratio_mask(jets, config: FetchConfig):
@@ -46,7 +56,9 @@ def transform_to_training(
 ):
     """Turn a raw per-event chunk into one row per jet, with kinematics, GEV/
     CalRatio pass flags, a summary of nearby tracks, and a signal label.
-    Signal datasets keep only LLP-matched jets; background keeps every jet."""
+    Signal datasets keep only jets matched to any LLP, labelled signal only when
+    the LLP is fiducial (the rest become background); background datasets keep
+    every jet."""
     if len(chunk) == 0:
         return ak.Array([])
 
@@ -64,7 +76,10 @@ def transform_to_training(
     passes_gev = jets.pt >= config.jet_pt_min
     passes_calratio = compute_calratio_mask(jets, config)
 
-    mask = is_llp if info.is_signal else ~is_llp
+    if info.is_signal:
+        mask = _jets_near_llps(chunk, jets, config)  # any LLP, fiducial or not
+    else:
+        mask = ~is_llp
 
     def per_jet(arr):
         return ak.flatten(arr[mask], axis=1)

@@ -30,6 +30,17 @@ def iter_chunks(files, config: FetchConfig, dataset: str):
     logging.info(f"Read {seen:,} events from {dataset}")
 
 
+def llp_fiducial_mask(chunk, config: FetchConfig):
+    """Per-LLP mask: True for LLPs decaying in the calorimeter-border region
+    (Lxy window, pt and |eta| cuts) that counts as signal truth."""
+    return (
+        (chunk["llp_Lxy"] > config.llp_lxy_min)
+        & (chunk["llp_Lxy"] < config.llp_lxy_max)
+        & (chunk["llp_pt"] > config.llp_pt_min)
+        & (np.abs(chunk["llp_eta"]) < config.llp_abs_eta_max)
+    )
+
+
 def file_num_entries(file) -> int:
     """One file's event count, read from the TTree's metadata only."""
     return uproot.open(file)["atlas_xaod_tree"].num_entries  # type: ignore
