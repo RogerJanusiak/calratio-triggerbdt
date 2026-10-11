@@ -28,8 +28,12 @@ app = typer.Typer()
 console = Console()
 STEP_STYLE = "bold cyan"
 
+# Dense across 0.9-0.99: that is where background acceptance falls from ~1e-2
+# to 0 while signal efficiency is still high, so it is the part of the ROC
+# that matters. endpoint=False keeps each boundary value from appearing twice.
 SCORE_CUTS = np.concatenate([
-    np.linspace(0.0, 0.9, 10),
+    np.linspace(0.0, 0.9, 9, endpoint=False),
+    np.linspace(0.9, 0.99, 40, endpoint=False),
     np.linspace(0.99, 1.0, 20),
 ])
 
