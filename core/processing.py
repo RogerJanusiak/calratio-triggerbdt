@@ -7,7 +7,7 @@ import uproot
 import vector
 import xgboost as xgb
 
-from core.config import FetchConfig
+from core.config import MISSING_JET_WIDTH, FetchConfig
 
 TRACK_SCORE_FEATURES = ["pt", "phi", "eta", "d0", "qOverP", "delta_z0", "theta"]
 
@@ -82,7 +82,9 @@ def build_jets(chunk):
         {"pt": chunk["jet_pt"], "eta": chunk["jet_eta"], "phi": chunk["jet_phi"]}
     )
     jets = ak.with_field(jets, chunk["jet_timing"], "timing")
-    jets = ak.with_field(jets, chunk["jet_width"], "width")
+    width = chunk["jet_width"]
+    width = ak.where(width == MISSING_JET_WIDTH, np.nan, width)  # AOD: no HLT jet width
+    jets = ak.with_field(jets, width, "width")
     jets = ak.with_field(jets, chunk["jet_emf"], "emf")
     return jets
 

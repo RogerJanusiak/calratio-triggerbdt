@@ -30,6 +30,10 @@ Reads a YAML config listing signal/background datasets, submits them to ServiceX
 rjbdt fetch -v
 ```
 
+Pass `--input-format aod` (or `-i aod`) when the datasets in the config are AODs rather than DAODs; the default is `daod`. It selects which containers are read - `daod`: `AntiKt4EMTopoJets`, `InDetTrackParticles`, `TruthBSMWithDecayParticles`; `aod`: the HLT containers `HLT_AntiKt4EMTopoJets_subjesIS`, `HLT_IDTrack_FS_FTF`, `TruthParticles`. It can also be set as `input_format:` in the YAML config (the flag wins), and `rjbdt results` takes the same flag - use the same format for both so the fetched data and the held-out scoring match.
+
+For AODs the query is also restricted to the `HLT_j0_L1jJ160` trigger (`trigger:` in the YAML; null disables it): only events that fired it, and only jets matching an HLT jet from it (dR < 0.01), are kept. DAODs carry no HLT navigation, so this is skipped for them. HLT jets also have no `Width` attribute, so on AOD `jet_width` is NaN.
+
 (Uses `core/samples.yaml` by default; pass `--config` to override. See `rjbdt fetch --help` for options like `--output-dir`, `--max-events`, `--num-files`, and `--only`.)
 
 Every jet is written regardless of whether it would pass the trigger's GEV/CalRatio cuts - `passes_gev`/`passes_calratio` are kept as columns so those cuts can be applied (or changed) downstream without re-fetching.

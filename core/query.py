@@ -2,8 +2,22 @@ import logging
 from contextlib import contextmanager
 
 from servicex import Sample, ServiceXSpec, deliver
+from servicex import dataset as sx_dataset
 
 from core.config import FetchConfig
+
+
+def servicex_dataset(dataset: str, config: FetchConfig):
+    """The ServiceX dataset identifier for one DID.
+
+    A dataset with an entry in `config.file_lists` is read from exactly those
+    file URLs (limited to its `num_files`), so ServiceX cannot pick a replica
+    it is unable to open. Everything else is looked up through Rucio as usual."""
+    num_files = config.num_files_for(dataset)
+    files = config.file_lists.get(dataset)
+    if files is None:
+        return sx_dataset.Rucio(dataset, num_files=num_files)
+    return sx_dataset.FileList(files[:num_files] if num_files else files)
 
 
 @contextmanager

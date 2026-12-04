@@ -5,7 +5,6 @@ from dataclasses import dataclass
 import xgboost as xgb
 
 from servicex import Sample
-from servicex import dataset as sx_dataset
 
 from func_adl_servicex_xaodr25 import FADLStream, FuncADLQueryPHYS, cpp_float
 from func_adl_servicex_xaodr25.xAOD.eventinfo_v1 import EventInfo_v1
@@ -14,8 +13,9 @@ from func_adl_servicex_xaodr25.xAOD.trackparticle_v1 import TrackParticle_v1
 from func_adl_servicex_xaodr25.xAOD.truthparticle_v1 import TruthParticle_v1
 from func_adl_servicex_xaodr25.xAOD.vertex_v1 import Vertex_v1
 
-from core.config import TRUTH_JET_CONTAINER, DatasetInfo, FetchConfig
-from core.query import deliver_all
+from core.config import MISSING_JET_WIDTH, DatasetInfo, FetchConfig
+from core.query import deliver_all, servicex_dataset
+from core.trigger import tdt_jet_passed
 
 def load_track_model(model_path) -> xgb.Booster:
     logging.info(f"Loading track-pileup model from {model_path}")
@@ -37,23 +37,42 @@ class TopLevelEvent:
 
 def build_query(config: FetchConfig, is_signal: bool):
     """Build the func_adl query - different for signal vs background."""
-    jet_c = config.jet_container
+    c = config.containers
 
     query = FuncADLQueryPHYS()
     query_preselection = query.Select(
         lambda e: TopLevelEvent(
             event_info=e.EventInfo("EventInfo"),
-            jets=e.Jets(jet_c, calibrate=False),
-            tracks=e.TrackParticles("InDetTrackParticles", calibrate=False),
+            jets=e.Jets(c.jets, calibrate=False),
+            tracks=e.TrackParticles(c.tracks, calibrate=False),
             llps=(
-                e.TruthParticles("TruthBSMWithDecayParticles").Where(
+                e.TruthParticles(c.llps).Where(
                     lambda t: t.absPdgId() == 35
                 )
             ),
-            primary_vertices=e.Vertices("PrimaryVertices"),
-            truth_jets=e.Jets(TRUTH_JET_CONTAINER, calibrate=False),
+            primary_vertices=e.Vertices(c.primary_vertices),
+            truth_jets=e.Jets(c.truth_jet_source, calibrate=False).Where(
+                lambda j: j.pt() >= c.truth_jet_pt_floor
+            ),
         )
     )
+
+    trigger = config.active_trigger
+    if trigger:
+        jet_c = c.jets
+        query_preselection = query_preselection.Select(
+            lambda e: TopLevelEvent(
+                event_info=e.event_info,
+                jets=e.jets.Where(lambda j: tdt_jet_passed(trigger, j, jet_c)),
+                tracks=e.tracks,
+                llps=e.llps,
+                primary_vertices=e.primary_vertices,
+                truth_jets=e.truth_jets,
+            )
+        ).Where(lambda e: e.jets.Count() > 0)
+
+    # HLT jets have no Width attribute (see core/processing.build_jets).
+    has_width = config.input_format == "daod"
 
     if is_signal:
         return query_preselection.Select(
@@ -67,7 +86,7 @@ def build_query(config: FetchConfig, is_signal: bool):
                 "jet_eta": [j.eta() for j in e.jets],
                 "jet_phi": [j.phi() for j in e.jets],
                 "jet_timing": [j.getAttribute[cpp_float]("Timing") for j in e.jets],
-                "jet_width": [j.getAttribute[cpp_float]("Width") for j in e.jets],
+                "jet_width": [j.getAttribute[cpp_float]("Width") if has_width else MISSING_JET_WIDTH for j in e.jets],
                 "jet_emf": [j.getAttribute[cpp_float]("EMFrac") for j in e.jets],
                 
                 "truth_jet_pt": [j.pt() / 1000.0 for j in e.truth_jets],
@@ -110,7 +129,7 @@ def build_query(config: FetchConfig, is_signal: bool):
             "jet_eta": [j.eta() for j in e.jets],
             "jet_phi": [j.phi() for j in e.jets],
             "jet_timing": [j.getAttribute[cpp_float]("Timing") for j in e.jets],
-            "jet_width": [j.getAttribute[cpp_float]("Width") for j in e.jets],
+            "jet_width": [j.getAttribute[cpp_float]("Width") if has_width else MISSING_JET_WIDTH for j in e.jets],
             "jet_emf": [j.getAttribute[cpp_float]("EMFrac") for j in e.jets],
             "truth_jet_pt": [j.pt() / 1000.0 for j in e.truth_jets],
 
@@ -134,7 +153,7 @@ def build_sample(name: str, dataset: str, is_signal: bool, config: FetchConfig) 
     """Build the ServiceX Sample for one dataset, with the query and num_files set."""
     return Sample(
         Name=name,
-        Dataset=sx_dataset.Rucio(dataset, num_files=config.num_files_for(dataset)),
+        Dataset=servicex_dataset(dataset, config),
         Query=build_query(config, is_signal),
     )
 

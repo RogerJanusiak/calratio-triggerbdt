@@ -2,10 +2,12 @@ import json
 from pathlib import Path
 
 import awkward as ak
+import numpy as np
 import pytest
 import xgboost as xgb
 
 from fetch.check import (
+    build_histogram_figure,
     _background_leading_truth_pt_by_tag,
     derive_histogram_arrays,
     discover_dataset_stems,
@@ -319,3 +321,20 @@ def test_background_leading_truth_pt_ignores_label_zero_rows_from_signal_dataset
     pt_by_tag = _background_leading_truth_pt_by_tag(rows, BACKGROUND_XSEC)
 
     assert sorted(pt_by_tag) == ["JZ1", "JZ4"]
+
+
+def test_build_histogram_figure_skips_an_all_nan_series():
+    # e.g. jet_width on HLT jets, which have no Width attribute.
+    values = np.full(5, np.nan)
+
+    figure = build_histogram_figure("jet_width", [("signal", values, np.ones(5), "red")])
+
+    assert figure is not None
+
+
+def test_build_histogram_figure_ignores_nan_entries_in_a_partly_finite_series():
+    values = np.array([1.0, 2.0, np.nan, 3.0])
+
+    figure = build_histogram_figure("jet_pt", [("signal", values, np.ones(4), "red")])
+
+    assert figure is not None

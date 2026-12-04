@@ -52,6 +52,13 @@ def fetch_callback(
     num_files: Optional[int] = typer.Option(
         None, "--num-files", "-f", help="Override limits.num_files from the config"
     ),
+    input_format: Optional[str] = typer.Option(
+        None,
+        "--input-format",
+        "-i",
+        help="Input file format: 'daod' (offline containers, the default) or "
+        "'aod' (HLT containers). Overrides input_format from the config",
+    ),
     only: Optional[str] = typer.Option(
         None,
         "--only",
@@ -78,6 +85,7 @@ def fetch_callback(
     run_fetch(
         config_file=config_file,
         output_dir=output_dir,
+        input_format=input_format,
         max_events=max_events,
         num_files=num_files,
         only=only,

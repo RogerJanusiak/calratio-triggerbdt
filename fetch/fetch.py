@@ -136,6 +136,13 @@ def fetch(
     num_files: Optional[int] = typer.Option(
         None, "--num-files", "-f", help="Override limits.num_files from the config"
     ),
+    input_format: Optional[str] = typer.Option(
+        None,
+        "--input-format",
+        "-i",
+        help="Input file format: 'daod' (offline containers, the default) or "
+        "'aod' (HLT containers). Overrides input_format from the config",
+    ),
     only: Optional[str] = typer.Option(
         None,
         "--only",
@@ -169,7 +176,12 @@ def fetch(
     )
     console.print()
 
-    from core.config import build_fetch_plan, load_config, validate_output_dir
+    from core.config import (
+        build_fetch_plan,
+        load_config,
+        normalize_input_format,
+        validate_output_dir,
+    )
     from .query import load_track_model
 
     console.rule("[1/6] Load configuration", style=STEP_STYLE)
@@ -178,6 +190,8 @@ def fetch(
 
     if output_dir is not None:
         config.output_dir = output_dir
+    if input_format is not None:
+        config.input_format = normalize_input_format(input_format)
     if max_events is not None:
         config.max_events = max_events
     if num_files is not None:
@@ -199,6 +213,7 @@ def fetch(
     summary = (
         f"[bold]{len(datasets)}[/bold] datasets "
         f"([cyan]{n_sig} signal[/cyan] / [magenta]{n_bkg} background[/magenta])\n"
+        f"Input format: {config.input_format.upper()} (jets: {config.containers.jets})\n"
         f"Output dir:   {config.output_dir}\n"
         f"Track model:  {config.track_model.name}\n"
         f"Limits:       num_files={config.num_files}, max_events={config.max_events}"

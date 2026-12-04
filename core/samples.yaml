@@ -1,72 +1,34 @@
 samples:
 
   signal:
-    - mc23_13p6TeV:mc23_13p6TeV.537567.MGPy8EG_A14NNPDF23_NNPDF31ME_mH125_mS35_ct2630.deriv.DAOD_LLP1.e8549_s4159_r15337_p6322  # 1 files, 20,000 events (20,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME_mH125_mS55_ct5320.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME_mH125_mS55_ct5320.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 6 files, 150,000 events (25,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537840.MGPy8EG_A14NNPDF23_NNPDF31ME_mH125_mS55_ct5320.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537843.MGPy8EG_A14NNPDF23_NNPDF31ME_mH200_mS50_ct1255.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 6 files, 150,000 events (25,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537843.MGPy8EG_A14NNPDF23_NNPDF31ME_mH200_mS50_ct1255.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537845.MGPy8EG_A14NNPDF23_NNPDF31ME_mH600_mS150_ct1840.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537845.MGPy8EG_A14NNPDF23_NNPDF31ME_mH600_mS150_ct1840.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 7 files, 130,000 events (18,571/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537845.MGPy8EG_A14NNPDF23_NNPDF31ME_mH600_mS150_ct1840.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537848.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS275_ct2399.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 9 files, 150,000 events (16,667/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537848.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS275_ct2399.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537848.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS275_ct2399.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 15 files, 150,000 events (10,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537849.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS275_ct4328.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537849.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS275_ct4328.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 10 files, 150,000 events (15,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537849.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS275_ct4328.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 11 files, 150,000 events (13,636/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537850.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS475_ct6039.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 7 files, 120,000 events (17,143/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537850.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS475_ct6039.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.537850.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS475_ct6039.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 14 files, 140,000 events (10,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571249.MGPy8EG_A14NNPDF23_NNPDF31ME_mH125_mS15_ct580.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 5 files, 150,000 events (30,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571249.MGPy8EG_A14NNPDF23_NNPDF31ME_mH125_mS15_ct580.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571250.MGPy8EG_A14NNPDF23_NNPDF31ME_mH400_mS100_ct1610.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571250.MGPy8EG_A14NNPDF23_NNPDF31ME_mH400_mS100_ct1610.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571250.MGPy8EG_A14NNPDF23_NNPDF31ME_mH400_mS100_ct1610.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571251.MGPy8EG_A14NNPDF23_NNPDF31ME_mH600_mS150_ct3310.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571251.MGPy8EG_A14NNPDF23_NNPDF31ME_mH600_mS150_ct3310.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571252.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS275_ct1360.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 12 files, 150,000 events (12,500/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571252.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS275_ct1360.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571252.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS275_ct1360.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 12 files, 150,000 events (12,500/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571253.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS475_ct2800.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 12 files, 150,000 events (12,500/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571253.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS475_ct2800.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571253.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS475_ct2800.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 13 files, 150,000 events (11,538/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571254.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS700_ct7700.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 10 files, 110,000 events (11,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571254.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS700_ct7700.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 7 files, 130,000 events (18,571/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571254.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS700_ct7700.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 16 files, 160,000 events (10,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571255.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS50_ct190.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 9 files, 150,000 events (16,667/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571255.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS50_ct190.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 7 files, 140,000 events (20,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571255.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS50_ct190.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 12 files, 150,000 events (12,500/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571256.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS275_ct1000.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571256.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS275_ct1000.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 13 files, 150,000 events (11,538/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571257.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS475_ct1900.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 12 files, 150,000 events (12,500/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571257.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS475_ct1900.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 10 files, 150,000 events (15,000/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571257.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS475_ct1900.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 12 files, 150,000 events (12,500/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571258.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS700_ct3400.deriv.DAOD_LLP1.e8577_s4159_r17074_p7106  # 12 files, 150,000 events (12,500/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571258.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS700_ct3400.deriv.DAOD_LLP1.e8577_s4162_r17073_p7106  # 8 files, 150,000 events (18,750/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.571258.MGPy8EG_A14NNPDF23_NNPDF31ME_mH2000_mS700_ct3400.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106  # 12 files, 150,000 events (12,500/file avg)
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH1000_mS275_ct2399.20261105_172914_AOD.crbdt.02.train.mH1000_mS275_ct2399.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH1000_mS275_ct4328.20261105_172914_AOD.crbdt.02.train.mH1000_mS275_ct4328.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH1000_mS475_ct6039.20261105_172914_AOD.crbdt.02.train.mH1000_mS475_ct6039.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH125_mS35_ct2630.20261105_172914_AOD.crbdt.02.train.mH125_mS35_ct2630.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH125_mS55_ct5320.20261105_172914_AOD.crbdt.02.train.mH125_mS55_ct5320.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH1500_mS275_ct1360.20261105_172914_AOD.crbdt.02.train.mH1500_mS275_ct1360.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH1500_mS475_ct2800.20261105_172914_AOD.crbdt.02.train.mH1500_mS475_ct2800.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH1500_mS700_ct7700.20261105_172914_AOD.crbdt.02.train.mH1500_mS700_ct7700.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH2000_mS475_ct1900.20261105_172914_AOD.crbdt.02.train.mH2000_mS475_ct1900.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH2000_mS50_ct190.20261105_172914_AOD.crbdt.02.train.mH2000_mS50_ct190.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH2000_mS700_ct3400.20261105_172914_AOD.crbdt.02.train.mH2000_mS700_ct3400.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH400_mS100_ct1610.20261105_172914_AOD.crbdt.02.train.mH400_mS100_ct1610.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH600_mS150_ct1840.20261105_172914_AOD.crbdt.02.train.mH600_mS150_ct1840.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.mH600_mS150_ct3310.20261105_172914_AOD.crbdt.02.train.mH600_mS150_ct3310.pool.root
 
   background:
-    # - mc23_13p6TeV:mc23_13p6TeV.801165.Py8EG_A14NNPDF23LO_jj_JZ0.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 1,149 files, 148,849 events (130/file avg) # We make a 30 GeV Cut so this is not needed
-    - mc23_13p6TeV:mc23_13p6TeV.801166.Py8EG_A14NNPDF23LO_jj_JZ1.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 1,202 files, 263,870 events (220/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.801167.Py8EG_A14NNPDF23LO_jj_JZ2.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 1,245 files, 1,367,901 events (1,099/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.801168.Py8EG_A14NNPDF23LO_jj_JZ3.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 2,760 files, 18,789,053 events (6,808/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.801169.Py8EG_A14NNPDF23LO_jj_JZ4.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 4,155 files, 107,496,192 events (25,872/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.801170.Py8EG_A14NNPDF23LO_jj_JZ5.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 2,270 files, 62,439,997 events (27,507/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.801171.Py8EG_A14NNPDF23LO_jj_JZ6.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 1,396 files, 37,450,000 events (26,827/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.801172.Py8EG_A14NNPDF23LO_jj_JZ7.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 631 files, 24,970,000 events (39,572/file avg)
-    - mc23_13p6TeV:mc23_13p6TeV.801173.Py8EG_A14NNPDF23LO_jj_JZ8.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077  # 800 files, 24,880,000 events (31,100/file avg)
+    - user.rjanusia:user.rjanusia.crbdt.02.train.JZ1.20261105_175156_AOD.crbdt.02.train.JZ1.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.JZ2.20261105_175259_AOD.crbdt.02.train.JZ2.pool.root
+    - user.rjanusia:user.rjanusia.crbdt.02.train.JZ3.20261105_175359_AOD.crbdt.02.train.JZ3.pool.root
 
+# Read the datasets listed here from their MWT2 root:// URLs instead of letting ServiceX
+# pick a replica (it can pick https-only sites it cannot open). Keys must match the DIDs
+# above exactly. Regenerate with Data/crbdt02_test/make_file_lists.py.
+file_lists_file: /Users/rogerjanusiak/Documents/Physics/Data/crbdt02_test/files.json
 
 luminosity_fb: 1.0
 
 background_xsec:
-  801165:  # JZ0
-    tag: JZ0
-    cross_section_pb: 78580000000.0
-    filter_efficiency: 0.9737051
-    k_factor: 1.0
   801166:  # JZ1
     tag: JZ1
     cross_section_pb: 93900000000.0
@@ -87,32 +49,10 @@ background_xsec:
     cross_section_pb: 280140.0
     filter_efficiency: 0.01374964
     k_factor: 1.0
-  801170:  # JZ5
-    tag: JZ5
-    cross_section_pb: 5132.7
-    filter_efficiency: 0.01515749
-    k_factor: 1.0
-  801171:  # JZ6
-    tag: JZ6
-    cross_section_pb: 297.65
-    filter_efficiency: 0.01015106
-    k_factor: 1.0
-  801172:  # JZ7
-    tag: JZ7
-    cross_section_pb: 19.413
-    filter_efficiency: 0.01227484
-    k_factor: 1.0
-  801173:  # JZ8
-    tag: JZ8
-    cross_section_pb: 0.79798
-    filter_efficiency: 0.0118064
-    k_factor: 1.0
 
 # Per-dataset override of num_files, keyed by the exact DID above.
 num_files_overrides:
-  # JZ0-JZ3 average well under 10,000 events/file.
-  mc23_13p6TeV:mc23_13p6TeV.801165.Py8EG_A14NNPDF23LO_jj_JZ0.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077: 80   # 130/file avg -> need >=77
-  mc23_13p6TeV:mc23_13p6TeV.801166.Py8EG_A14NNPDF23LO_jj_JZ1.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077: 50   # 220/file avg -> need >=46
+  # JZ2-JZ3 average well under 10,000 events/file.
   mc23_13p6TeV:mc23_13p6TeV.801167.Py8EG_A14NNPDF23LO_jj_JZ2.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077: 12   # 1,099/file avg -> need >=10
   mc23_13p6TeV:mc23_13p6TeV.801168.Py8EG_A14NNPDF23LO_jj_JZ3.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077: 4    # 6,808/file avg -> need >=2
 

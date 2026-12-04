@@ -240,3 +240,15 @@ def test_compute_signal_label_false_for_llp_outside_lxy_window():
     label = compute_signal_label(chunk, jets, FetchConfig(), make_dataset_info(is_signal=True))
 
     assert label.tolist() == [[False]]
+
+
+def test_transform_to_training_handles_unknown_dsid_with_an_unsigned_run_number():
+    # ServiceX returns runNumber as uint32, and parse_dataset gives dsid -1 for a DID
+    # with no 6-digit dataset ID (e.g. a user.* output dataset).
+    chunk = make_full_chunk(is_signal=True)
+    chunk = ak.with_field(chunk, ak.values_astype(chunk["runNumber"], "uint32"), "runNumber")
+    info = make_dataset_info(is_signal=True, dsid=-1)
+
+    rows = transform_to_training(chunk, load_tiny_track_model(), make_config(), info, event_offset=0)
+
+    assert set(ak.to_list(rows["dsid"])) == {-1}

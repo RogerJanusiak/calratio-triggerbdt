@@ -52,6 +52,13 @@ def results(
         DEFAULT_CONFIG_FILE, "--config", "-c", exists=True,
         help="YAML config listing the signal/background datasets (defaults to core/samples.yaml)",
     ),
+    input_format: Optional[str] = typer.Option(
+        None,
+        "--input-format",
+        "-i",
+        help="Input file format: 'daod' (offline containers, the default) or "
+        "'aod' (HLT containers). Overrides input_format from the config",
+    ),
     veto_model: Path = typer.Option(
         DEFAULT_VETO_MODEL_PATH, "--model", "-m",
         help="Trained veto BDT to score (defaults to rjbdt train's own default --output path). "
@@ -112,7 +119,7 @@ def results(
 
     import results.queries as queries
     import results.veto_emulation as veto_emulation
-    from core.config import load_config
+    from core.config import load_config, normalize_input_format
 
     if not fetch_only:
         from results.scan import run_scan
@@ -136,6 +143,8 @@ def results(
 
     console.rule("[1/5] Load configuration", style=STEP_STYLE)
     config = load_config(config_file)
+    if input_format is not None:
+        config = replace(config, input_format=normalize_input_format(input_format))
     if all_events:
         # None = no cap, so ServiceX resolves every file in each dataset - the
         # full-scale run, no need to size num_files for a specific event window.
@@ -158,6 +167,7 @@ def results(
     veto_model_text = "(skipped - --fetch-only)" if fetch_only else veto_model.name
     checkpoint_text = f"{checkpoint_dir} ({'resume enabled' if resume else '--no-resume: rescoring everything'})"
     summary = (
+        f"Input format: {config.input_format.upper()} (jets: {config.containers.jets})\n"
         f"[bold]{len(datasets)}[/bold] datasets "
         f"([cyan]{n_sig} signal[/cyan] / [magenta]{n_bkg} background[/magenta])\n"
         f"Veto model:     {veto_model_text}\n"
