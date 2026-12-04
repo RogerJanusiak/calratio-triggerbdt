@@ -89,7 +89,9 @@ def transform_to_training(
 
     out = {
         # provenance
-        "dsid": per_event("runNumber") * 0 + info.dsid,
+        # runNumber is unsigned, and dsid is -1 for a DID with no 6-digit dataset ID
+        # (e.g. a user.* output dataset), so do the arithmetic in signed 64-bit.
+        "dsid": ak.values_astype(per_event("runNumber"), np.int64) * 0 + info.dsid,
         "is_signal": per_event("runNumber") * 0 + int(info.is_signal),
         "mH": per_event("runNumber") * 0 + info.mH,
         "mS": per_event("runNumber") * 0 + info.mS,

@@ -250,3 +250,32 @@ def test_sanitize_for_filename_replaces_special_characters():
 
     filename = sanitize_for_filename(dataset)
     assert filename == "mc23_13p6TeV_mc23_13p6TeV.537840.some_name"
+
+def test_load_config_reads_inline_file_lists(tmp_path):
+    config_file = tmp_path / "samples.yaml"
+    config_file.write_text(
+        "samples:\n  signal:\n    - 'user.x:ds1'\n"
+        "file_lists:\n  'user.x:ds1':\n    - root://a//1.root\n    - root://a//2.root\n"
+    )
+
+    config = load_config(config_file)
+
+    assert config.file_lists == {"user.x:ds1": ["root://a//1.root", "root://a//2.root"]}
+
+
+def test_load_config_reads_file_lists_file_relative_to_config(tmp_path):
+    import json
+
+    (tmp_path / "files.json").write_text(json.dumps({"user.x:ds1": ["root://a//1.root"]}))
+    config_file = tmp_path / "samples.yaml"
+    config_file.write_text(
+        "samples:\n  signal:\n    - 'user.x:ds1'\nfile_lists_file: files.json\n"
+        "file_lists:\n  'user.x:ds2':\n    - root://a//9.root\n"
+    )
+
+    config = load_config(config_file)
+
+    assert config.file_lists == {
+        "user.x:ds1": ["root://a//1.root"],
+        "user.x:ds2": ["root://a//9.root"],
+    }

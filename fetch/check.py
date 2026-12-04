@@ -237,15 +237,20 @@ def build_histogram_figure(
         for label, values, weights, color in series:
             if len(values) == 0:
                 continue
+            # Only finite values can be binned. A field can be NaN throughout (e.g.
+            # jet_width on HLT jets, which have no Width), which would otherwise
+            # make np.histogram fail on its non-finite range.
+            finite = np.isfinite(values)
+            if not finite.any():
+                continue
+            values, weights = values[finite], weights[finite]
             counts, edges, _ = ax.hist(
                 values, bins=40, weights=weights, density=True, alpha=0.6, label=label, color=color
             )
-            finite = np.isfinite(values)
-            finite_weights = weights[finite]
-            total_weight = finite_weights.sum()
-            if finite_weights.size == 0 or total_weight == 0:
+            total_weight = weights.sum()
+            if total_weight == 0:
                 continue
-            sum_sq_weight, _ = np.histogram(values[finite], bins=edges, weights=finite_weights**2)
+            sum_sq_weight, _ = np.histogram(values, bins=edges, weights=weights**2)
             bin_widths = np.diff(edges)
             errs = np.sqrt(sum_sq_weight) / (total_weight * bin_widths)
             centers = 0.5 * (edges[:-1] + edges[1:])

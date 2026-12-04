@@ -4,7 +4,6 @@ import awkward as ak
 import numpy as np
 import uproot
 from servicex import Sample
-from servicex import dataset as sx_dataset
 
 from func_adl_servicex_xaodr25 import FADLStream, FuncADLQueryPHYS, cpp_float
 from func_adl_servicex_xaodr25.xAOD.eventinfo_v1 import EventInfo_v1
@@ -13,9 +12,10 @@ from func_adl_servicex_xaodr25.xAOD.trackparticle_v1 import TrackParticle_v1
 from func_adl_servicex_xaodr25.xAOD.truthparticle_v1 import TruthParticle_v1
 from func_adl_servicex_xaodr25.xAOD.vertex_v1 import Vertex_v1
 
-from core.config import TRUTH_JET_CONTAINER, FetchConfig, parse_dataset
+from core.trigger import tdt_jet_passed
+from core.config import MISSING_JET_WIDTH, FetchConfig, parse_dataset
 from core.processing import file_num_entries, iter_chunks
-from core.query import deliver_all
+from core.query import deliver_all, servicex_dataset
 
 TEST_EVENT_START = 10_000
 TEST_EVENT_STOP = 20_000
@@ -34,19 +34,22 @@ class TopLevelEvent:
     llps: FADLStream[TruthParticle_v1]
 
 
-def get_full_query(jet_container: str = "AntiKt4EMTopoJets", is_signal: bool = False):
+def get_full_query(config: FetchConfig, is_signal: bool = False):
+    containers = config.containers
     query = FuncADLQueryPHYS()
     query_preselection = query.Select(
         lambda e: TopLevelEvent(
             event_info=e.EventInfo("EventInfo"),
-            jets=e.Jets(jet_container, calibrate=False).Where(
+            jets=e.Jets(containers.jets, calibrate=False).Where(
                 lambda j: j.pt() / 1000.0 >= MIN_JET_PT_GEV
             ),
-            tracks=e.TrackParticles("InDetTrackParticles", calibrate=False),
-            primary_vertices=e.Vertices("PrimaryVertices"),
-            truth_jets=e.Jets(TRUTH_JET_CONTAINER, calibrate=False),
+            tracks=e.TrackParticles(containers.tracks, calibrate=False),
+            primary_vertices=e.Vertices(containers.primary_vertices),
+            truth_jets=e.Jets(containers.truth_jet_source, calibrate=False).Where(
+                lambda j: j.pt() >= containers.truth_jet_pt_floor
+            ),
             llps=(
-                e.TruthParticles("TruthBSMWithDecayParticles").Where(
+                e.TruthParticles(containers.llps).Where(
                     lambda t: t.absPdgId() == 35
                 )
             ),
@@ -69,6 +72,23 @@ def get_full_query(jet_container: str = "AntiKt4EMTopoJets", is_signal: bool = F
         )
     )
 
+    trigger = config.active_trigger
+    if trigger:
+        jet_c = containers.jets
+        query_preselection = query_preselection.Select(
+            lambda e: TopLevelEvent(
+                event_info=e.event_info,
+                jets=e.jets.Where(lambda j: tdt_jet_passed(trigger, j, jet_c)),
+                tracks=e.tracks,
+                primary_vertices=e.primary_vertices,
+                truth_jets=e.truth_jets,
+                llps=e.llps,
+            )
+        ).Where(lambda e: e.jets.Count() > 0)
+
+    # HLT jets have no Width attribute; it is written as MISSING_JET_WIDTH (-> NaN in build_jets).
+    has_width = config.input_format == "daod"
+
     if is_signal:
         return query_preselection.Select(
             lambda e: {
@@ -79,7 +99,7 @@ def get_full_query(jet_container: str = "AntiKt4EMTopoJets", is_signal: bool = F
                 "jet_eta": [j.eta() for j in e.jets],
                 "jet_phi": [j.phi() for j in e.jets],
                 "jet_timing": [j.getAttribute[cpp_float]("Timing") for j in e.jets],
-                "jet_width": [j.getAttribute[cpp_float]("Width") for j in e.jets],
+                "jet_width": [j.getAttribute[cpp_float]("Width") if has_width else MISSING_JET_WIDTH for j in e.jets],
                 "jet_emf": [j.getAttribute[cpp_float]("EMFrac") for j in e.jets],
             
                 "truth_jet_pt": [j.pt() / 1000.0 for j in e.truth_jets],
@@ -119,7 +139,7 @@ def get_full_query(jet_container: str = "AntiKt4EMTopoJets", is_signal: bool = F
             "jet_eta": [j.eta() for j in e.jets],
             "jet_phi": [j.phi() for j in e.jets],
             "jet_timing": [j.getAttribute[cpp_float]("Timing") for j in e.jets],
-            "jet_width": [j.getAttribute[cpp_float]("Width") for j in e.jets],
+            "jet_width": [j.getAttribute[cpp_float]("Width") if has_width else MISSING_JET_WIDTH for j in e.jets],
             "jet_emf": [j.getAttribute[cpp_float]("EMFrac") for j in e.jets],
             
             "truth_jet_pt": [j.pt() / 1000.0 for j in e.truth_jets],
@@ -155,8 +175,8 @@ def build_samples(config: FetchConfig) -> list[Sample]:
         samples.append(
             Sample(
                 Name=dataset_name(i, info.tag),
-                Dataset=sx_dataset.Rucio(dataset, num_files=config.num_files_for(dataset)),
-                Query=get_full_query(config.jet_container, info.is_signal),
+                Dataset=servicex_dataset(dataset, config),
+                Query=get_full_query(config, info.is_signal),
             )
         )
     return samples
