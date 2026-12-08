@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run `rjbdt results --all-events` on 16 cores in the background (nohup), so it
-# survives a closed/timed-out browser tab. Run this ON the Jupyter lab instance.
+# survives a closed/timed-out browser tab. Run this ON the Jupyter lab instance
+# or on the login node (it uses the repo's .venv there).
 #
 #   bash run_results.sh            start the run (refuses if one is already running)
 #   bash run_results.sh status     is it running? + latest progress lines
@@ -9,11 +10,21 @@
 #
 # Extra args after `start` are passed through to rjbdt results, e.g.
 #   bash run_results.sh start --no-resume
+#   bash run_results.sh start --input-format aod
+#
+# Environment overrides: WORKERS (default 16; use fewer on the shared login node),
+# RJBDT (path to the rjbdt executable).
 set -uo pipefail
 
 REPO="$HOME/WorkingDirectory/CalRatio/calratiobdt"
-RJBDT="$HOME/envs/rjbdt/bin/rjbdt"
-WORKERS=16
+if [ -z "${RJBDT:-}" ]; then
+    if [ -x "$REPO/.venv/bin/rjbdt" ]; then
+        RJBDT="$REPO/.venv/bin/rjbdt"
+    else
+        RJBDT="$HOME/envs/rjbdt/bin/rjbdt"
+    fi
+fi
+WORKERS="${WORKERS:-16}"
 LOG="$REPO/run_results.log"
 PIDFILE="$REPO/run_results.pid"
 
@@ -33,7 +44,7 @@ start)
         exit 1
     fi
     # Agg: the notebook kernel's inline matplotlib backend is invalid outside it.
-    # *_NUM_THREADS=1: one thread per worker, so 16 workers use 16 cores total.
+    # *_NUM_THREADS=1: one thread per worker, so N workers use N cores total.
     export MPLBACKEND=Agg OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
     {
         echo "=== started $(date) : rjbdt results --all-events --workers $WORKERS $* ==="
