@@ -3,9 +3,10 @@ import pytest
 from core.config import FetchConfig
 
 
-def test_default_is_daod():
+def test_default_is_aod():
     c = FetchConfig().containers
-    assert c.jets == "AntiKt4EMTopoJets" and c.tracks == "InDetTrackParticles"
+    assert c == FetchConfig(input_format="aod").containers
+    assert c.llps == "TruthParticles"
 
 
 def test_aod_uses_hlt_containers():

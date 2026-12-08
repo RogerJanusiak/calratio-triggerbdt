@@ -136,12 +136,13 @@ def fetch(
     num_files: Optional[int] = typer.Option(
         None, "--num-files", "-f", help="Override limits.num_files from the config"
     ),
+    daod: bool = typer.Option(False, "--daod", help="Use DAOD offline containers."),
     input_format: Optional[str] = typer.Option(
         None,
         "--input-format",
         "-i",
-        help="Input file format: 'daod' (offline containers, the default) or "
-        "'aod' (HLT containers). Overrides input_format from the config",
+        help="Input file format: 'daod' (offline containers) or "
+        "'aod' (HLT containers, the default). Overrides input_format from the config",
     ),
     only: Optional[str] = typer.Option(
         None,
@@ -190,6 +191,12 @@ def fetch(
 
     if output_dir is not None:
         config.output_dir = output_dir
+    if config.input_format == "daod" and input_format is None and not daod:
+        raise typer.BadParameter("This config selects DAOD. Pass --daod to use it.")
+    if daod:
+        if input_format is not None and input_format.lower() != "daod":
+            raise typer.BadParameter("--daod conflicts with --input-format aod")
+        input_format = "daod"
     if input_format is not None:
         config.input_format = normalize_input_format(input_format)
     if max_events is not None:

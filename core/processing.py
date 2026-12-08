@@ -41,6 +41,19 @@ def llp_fiducial_mask(chunk, config: FetchConfig):
     )
 
 
+def jets_near_llps(chunk, jets, config: FetchConfig, llp_mask=None):
+    """Per-jet flag: True where a jet is within llp_jet_delta_r of an LLP
+    (only those selected by `llp_mask`, if given)."""
+    llps = vector.zip(
+        {"pt": chunk["llp_pt"], "eta": chunk["llp_eta"], "phi": chunk["llp_phi"]}
+    )
+    if llp_mask is not None:
+        llps = llps[llp_mask]
+    llp_pairs = ak.cartesian({"jet": jets, "llp": llps}, axis=1, nested=True)
+    dR_llp = llp_pairs["jet"].deltaR(llp_pairs["llp"])
+    return ak.fill_none(ak.any(dR_llp < config.llp_jet_delta_r, axis=-1), False)
+
+
 def file_num_entries(file) -> int:
     """One file's event count, read from the TTree's metadata only."""
     return uproot.open(file)["atlas_xaod_tree"].num_entries  # type: ignore

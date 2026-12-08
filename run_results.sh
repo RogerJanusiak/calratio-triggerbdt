@@ -10,7 +10,7 @@
 #
 # Extra args after `start` are passed through to rjbdt results, e.g.
 #   bash run_results.sh start --no-resume
-#   bash run_results.sh start --input-format aod
+#   bash run_results.sh start --daod
 #
 # Environment overrides: WORKERS (default 16; use fewer on the shared login node),
 # RJBDT (path to the rjbdt executable).

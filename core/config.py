@@ -60,7 +60,7 @@ INPUT_CONTAINERS: dict[str, InputContainers] = {
     ),
 }
 INPUT_FORMATS = tuple(INPUT_CONTAINERS)
-DEFAULT_INPUT_FORMAT = "daod"
+DEFAULT_INPUT_FORMAT = "aod"
 DEFAULT_AOD_TRIGGER = "HLT_j0_L1jJ160"
 # HLT jets carry no Width attribute, so AOD queries write this in its place and
 # core.processing.build_jets turns it into NaN (xgboost reads NaN as missing).

@@ -69,7 +69,7 @@ def _servicex_credentials_available() -> bool:
     reason="No ServiceX credentials found (.servicex/servicex.yaml) - see README's Testing section",
 )
 def test_fetch_parquet_matches_raw_servicex_output_for_background_dataset(tmp_path):
-    config = FetchConfig(num_files=1, max_events=None, track_model=TINY_TRACK_MODEL_PATH)
+    config = FetchConfig(input_format="daod", num_files=1, max_events=None, track_model=TINY_TRACK_MODEL_PATH)
     sample = build_sample("0001_JZ0", BACKGROUND_DATASET, is_signal=False, config=config)
 
     results = deliver_all([sample], config)

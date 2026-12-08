@@ -5,9 +5,10 @@ from typing import Optional
 
 import awkward as ak
 import numpy as np
+import vector
 
 from core.config import FetchConfig, parse_dataset
-from core.processing import leading_truth_jet_pt, llp_fiducial_mask
+from core.processing import jets_near_llps, leading_truth_jet_pt, llp_fiducial_mask
 from core.weighting import PB_TO_FB
 
 import results.base_emulation as base_emulation
@@ -23,6 +24,7 @@ JET_PT_BINS = np.logspace(np.log10(20.0), np.log10(10_000.0), 126)
 
 def _llp_fiducial_params(config: FetchConfig) -> dict:
     return {
+        "matched_jet_delta_r": config.llp_jet_delta_r,
         "lxy_min": config.llp_lxy_min,
         "lxy_max": config.llp_lxy_max,
         "pt_min": config.llp_pt_min,
@@ -184,11 +186,18 @@ def _score_file(
         base = base_emulation.apply_emulation(rows)
         scored = veto_emulation.score(rows)
 
-        trigger_counter.add(raw_weight, [ak.to_numpy(base["passed"])])
+        trigger_passed = base["passed"]
+        eligible = scored["jet_pt"] >= JET_PT_CUT
+        if is_signal:
+            jets = vector.zip({key: rows[f"jet_{key}"] for key in ("pt", "eta", "phi")})
+            matched = jets_near_llps(rows, jets, config, llp_fiducial_mask(rows, config))
+            trigger_passed = ak.any(base["jet_passed"] & matched, axis=1)
+            eligible = eligible & matched
+        trigger_counter.add(raw_weight, [ak.to_numpy(trigger_passed)])
 
         # any(jet_pt>=CUT & bdt_score>=cut) over jets == max(bdt_score among
         # jet_pt>=CUT jets) >= cut, for every cut at once.
-        eligible_score = scored["bdt_score"][scored["jet_pt"] >= JET_PT_CUT]
+        eligible_score = scored["bdt_score"][eligible]
         best_score = ak.to_numpy(ak.fill_none(ak.max(eligible_score, axis=1), -np.inf))
         veto_counter.add(raw_weight, list((best_score[:, None] >= score_cuts[None, :]).T))
 
