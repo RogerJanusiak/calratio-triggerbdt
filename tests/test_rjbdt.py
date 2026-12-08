@@ -29,6 +29,15 @@ def test_fetch_only_defaults_to_none():
 
     assert result.exit_code == 0, result.output
     assert mock_run_fetch.call_args.kwargs["only"] is None
+    assert mock_run_fetch.call_args.kwargs["daod"] is False
+
+
+def test_fetch_forwards_daod_flag():
+    with patch("rjbdt.run_fetch") as mock_run_fetch:
+        result = runner.invoke(app, ["fetch", "--daod"])
+
+    assert result.exit_code == 0, result.output
+    assert mock_run_fetch.call_args.kwargs["daod"] is True
 
 
 def test_fetch_clear_subcommand_does_not_trigger_a_fetch(tmp_path):
