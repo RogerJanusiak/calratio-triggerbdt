@@ -14,8 +14,7 @@ from func_adl_servicex_xaodr25.xAOD.truthparticle_v1 import TruthParticle_v1
 from func_adl_servicex_xaodr25.xAOD.vertex_v1 import Vertex_v1
 
 from core.config import MISSING_JET_WIDTH, DatasetInfo, FetchConfig
-from core.query import deliver_all, servicex_dataset
-from core.trigger import tdt_jet_passed
+from core.query import deliver_all, servicex_dataset, tdt_jet_passed
 
 def load_track_model(model_path) -> xgb.Booster:
     logging.info(f"Loading track-pileup model from {model_path}")

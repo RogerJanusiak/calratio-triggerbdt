@@ -5,8 +5,7 @@ import pandas as pd
 import xgboost as xgb
 
 from core.config import DEFAULT_MODEL_PATH
-from core.processing import build_jets, build_tracks, match_tracks_to_jets, score_tracks, track_features
-from core.features import FEATURES
+from core.processing import FEATURES, build_jets, build_tracks, match_tracks_to_jets, score_tracks, track_features
 
 track_model_path = DEFAULT_MODEL_PATH
 veto_model_path = os.path.abspath("../veto_bdt_xgb.json")

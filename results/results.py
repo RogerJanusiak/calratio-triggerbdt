@@ -4,8 +4,7 @@ from typing import Optional
 import numpy as np
 import typer
 
-from core.cli import select_input_format, set_logging
-from core.config import DEFAULT_CONFIG_FILE, DEFAULT_VETO_MODEL_PATH
+from core.config import DEFAULT_CONFIG_FILE, DEFAULT_VETO_MODEL_PATH, select_input_format, set_logging
 
 app = typer.Typer()
 

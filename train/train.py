@@ -3,8 +3,7 @@ from typing import Optional
 
 import typer
 
-from core.cli import set_logging
-from core.config import DEFAULT_CONFIG_FILE, DEFAULT_OUTPUT_DIR, DEFAULT_VETO_MODEL_PATH
+from core.config import DEFAULT_CONFIG_FILE, DEFAULT_OUTPUT_DIR, DEFAULT_VETO_MODEL_PATH, set_logging
 
 app = typer.Typer()
 

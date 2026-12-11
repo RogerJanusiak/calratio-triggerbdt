@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from core.features import LABEL
+from core.processing import LABEL
 from train.training import compute_training_weights
 
 BACKGROUND_XSEC = {

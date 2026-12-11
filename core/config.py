@@ -1,8 +1,10 @@
+import logging
 import re
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Optional
 
+import typer
 import yaml
 
 
@@ -119,6 +121,18 @@ class FetchConfig:
 
     def num_files_for(self, dataset: str) -> Optional[int]:
         return self.num_files_overrides.get(dataset, self.num_files)
+
+
+def set_logging(verbosity: int) -> None:
+    levels = (logging.WARNING, logging.INFO, logging.DEBUG)
+    logging.basicConfig(level=levels[min(verbosity, 2)], format="%(message)s", force=True)
+
+
+def select_input_format(config: FetchConfig, daod: bool) -> None:
+    if daod:
+        config.input_format = "daod"
+    elif config.input_format == "daod":
+        raise typer.BadParameter("This config selects DAOD. Pass --daod to use it.")
 
 
 def validate_output_dir(output_dir: Path) -> None:

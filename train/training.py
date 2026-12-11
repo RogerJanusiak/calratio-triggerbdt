@@ -11,8 +11,7 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
-from core.processing import track_features
-from core.features import FEATURES, LABEL
+from core.processing import FEATURES, LABEL, track_features
 from core.weighting import cross_section_weight, sum_of_weights_from_fetch_output, with_sum_of_weights
 
 logger = logging.getLogger(__name__)

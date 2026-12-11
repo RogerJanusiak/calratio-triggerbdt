@@ -9,6 +9,12 @@ import xgboost as xgb
 
 from core.config import MISSING_JET_WIDTH, FetchConfig
 
+FEATURES = [
+    "jet_pt", "jet_eta", "jet_timing", "jet_width", "jet_emf",
+    "n_tracks", "min_track_score", "max_track_score", "mean_track_score", "min_track_dr",
+]
+LABEL = "signal"
+
 TRACK_SCORE_FEATURES = ["pt", "phi", "eta", "d0", "qOverP", "delta_z0", "theta"]
 
 
@@ -49,10 +55,6 @@ def jets_near_llps(chunk, jets, config: FetchConfig, llp_mask=None):
     llp_pairs = ak.cartesian({"jet": jets, "llp": llps}, axis=1, nested=True)
     dR_llp = llp_pairs["jet"].deltaR(llp_pairs["llp"])
     return ak.fill_none(ak.any(dR_llp < config.llp_jet_delta_r, axis=-1), False)
-
-
-def file_num_entries(file) -> int:
-    return uproot.open(file)["atlas_xaod_tree"].num_entries  # type: ignore
 
 
 def leading_truth_jet_pt(chunk) -> np.ndarray:
@@ -125,10 +127,6 @@ def track_features(scores, distances):
         "mean_track_score": ak.fill_none(ak.mean(scores, axis=-1), np.nan),
         "min_track_dr": ak.fill_none(ak.min(distances, axis=-1), np.nan),
     }
-
-
-def summarize_nearby_tracks(nearby_tracks, nearby_dR):
-    return tuple(track_features(nearby_tracks.score, nearby_dR).values())
 
 
 def passes_calratio(em_fraction, cut):

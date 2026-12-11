@@ -12,9 +12,8 @@ from func_adl_servicex_xaodr25.xAOD.trackparticle_v1 import TrackParticle_v1
 from func_adl_servicex_xaodr25.xAOD.truthparticle_v1 import TruthParticle_v1
 from func_adl_servicex_xaodr25.xAOD.vertex_v1 import Vertex_v1
 
-from core.trigger import tdt_jet_passed
 from core.config import MISSING_JET_WIDTH, FetchConfig, parse_dataset
-from core.query import deliver_all, servicex_dataset
+from core.query import deliver_all, servicex_dataset, tdt_jet_passed
 
 MIN_JET_PT_GEV = 30.0
 TRACK_JET_DR_CUT = 0.41

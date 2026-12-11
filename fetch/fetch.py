@@ -2,8 +2,7 @@ from pathlib import Path
 from typing import Optional
 
 import typer
-from core.cli import select_input_format, set_logging
-from core.config import DEFAULT_CONFIG_FILE
+from core.config import DEFAULT_CONFIG_FILE, select_input_format, set_logging
 
 from .clear import clear
 
