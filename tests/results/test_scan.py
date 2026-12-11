@@ -79,12 +79,12 @@ def test_process_file_returns_a_raw_unscaled_partial_result():
     scored_rows = ak.with_field(rows, [[0.1], [0.9], [0.2, 0.7]], "bdt_score")
     base_result = {"passed": ak.Array([True, False, True])}
 
-    with patch("results.scan.queries.iter_windowed_batches", return_value=iter([rows])), \
+    with patch("results.scan.selected_batches", return_value=iter([rows])), \
          patch("results.scan.base_emulation.apply_emulation", return_value=base_result), \
          patch("results.scan.veto_emulation.score", return_value=scored_rows):
         result = _process_file(
             name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
-            file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+            file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
         )
 
     assert result["is_signal"] is False
@@ -102,17 +102,48 @@ def test_process_file_returns_a_raw_unscaled_partial_result():
     assert result["jet_pt_sum_w_sq"].sum() == pytest.approx(1.0 + 4.0 + 9.0)
 
 
-def test_process_file_omits_jet_pt_and_jet_weight_for_signal():
+def _fake_signal_rows(lxy):
     rows = _fake_rows()
-    scored_rows = ak.with_field(rows, [[0.1], [0.9], [0.2, 0.7]], "bdt_score")
-    base_result = {"passed": ak.Array([True, False, True])}
+    rows = ak.with_field(rows, [[1.0], [0.0], [0.0, 0.0]], "jet_eta")
+    rows = ak.with_field(rows, ak.zeros_like(rows.jet_pt), "jet_phi")
+    for name, value in (("llp_pt", 40.0), ("llp_eta", 0.0), ("llp_phi", 0.0)):
+        rows = ak.with_field(rows, [[value]] * 3, name)
+    return ak.with_field(rows, [[x] for x in lxy], "llp_Lxy")
 
-    with patch("results.scan.queries.iter_windowed_batches", return_value=iter([rows])), \
+
+def test_process_file_signal_counts_only_events_with_a_fiducial_llp():
+    # Event 1's LLP decays at Lxy=500 mm, outside the 2000-3800 mm window,
+    # so it leaves both the efficiency denominator and numerator.
+    rows = _fake_signal_rows([3000.0, 500.0, 3000.0])
+    rows = ak.with_field(rows, [[45.0], [40.0], [40.0, 50.0]], "jet_pt")
+    kept = rows[[True, False, True]]
+    scored_rows = ak.with_field(kept, [[0.95], [0.6, 0.7]], "bdt_score")
+    base_result = {"passed": ak.Array([True, True]), "jet_passed": ak.Array([[True], [True, True]])}
+
+    with patch("results.scan.selected_batches", return_value=iter([rows])), \
+         patch("results.scan.base_emulation.apply_emulation", return_value=base_result), \
+         patch("results.scan.veto_emulation.score", return_value=scored_rows):
+        result = _process_file(
+            name="0001_sig", dataset="mc.999999.mH1000_mS100_ct1000.deriv",
+            is_signal=True, file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
+        )
+
+    assert result["raw_sum_of_weights"] == pytest.approx(4.0)  # weights 1 + 3
+    assert result["trigger_counter"].fired_weight[0] == pytest.approx(3.0)
+    assert list(result["veto_counter"].fired_weight) == pytest.approx([3.0, 0.0])
+
+
+def test_process_file_omits_jet_pt_and_jet_weight_for_signal():
+    rows = _fake_signal_rows([3000.0, 3000.0, 3000.0])
+    scored_rows = ak.with_field(rows, [[0.1], [0.9], [0.2, 0.7]], "bdt_score")
+    base_result = {"passed": ak.Array([True, False, True]), "jet_passed": ak.Array([[True], [False], [True, True]])}
+
+    with patch("results.scan.selected_batches", return_value=iter([rows])), \
          patch("results.scan.base_emulation.apply_emulation", return_value=base_result), \
          patch("results.scan.veto_emulation.score", return_value=scored_rows):
         result = _process_file(
             name="0001_mH1000_mS100_ct1000", dataset="mc.999999.mH1000_mS100_ct1000.deriv",
-            is_signal=True, file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+            is_signal=True, file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
         )
 
     assert result["is_signal"] is True
@@ -120,20 +151,20 @@ def test_process_file_omits_jet_pt_and_jet_weight_for_signal():
 
 
 def test_process_file_returns_none_when_the_file_has_no_surviving_rows():
-    with patch("results.scan.queries.iter_windowed_batches", return_value=iter([])):
+    with patch("results.scan.selected_batches", return_value=iter([])):
         result = _process_file(
             name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
-            file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+            file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
         )
 
     assert result is None
 
 
 def test_process_file_returns_an_error_dict_instead_of_raising():
-    with patch("results.scan.queries.iter_windowed_batches", side_effect=RuntimeError("boom")):
+    with patch("results.scan.selected_batches", side_effect=RuntimeError("boom")):
         result = _process_file(
             name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
-            file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+            file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
         )
 
     assert result == {"error": "RuntimeError: boom"}
@@ -143,12 +174,12 @@ def test_process_file_also_catches_failures_after_the_read():
     """A failure while scoring has to come back as a value, not an exception."""
     rows = _fake_rows()
 
-    with patch("results.scan.queries.iter_windowed_batches", return_value=iter([rows])), \
+    with patch("results.scan.selected_batches", return_value=iter([rows])), \
          patch("results.scan.base_emulation.apply_emulation",
                side_effect=RuntimeError("model file missing")):
         result = _process_file(
             name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
-            file="f1", event_offset=0, all_events=False, score_cuts=_SCORE_CUTS,
+            file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
         )
 
     assert result == {"error": "RuntimeError: model file missing"}
@@ -191,7 +222,7 @@ def test_on_resume_progress_ticks_once_per_dataset_in_order():
     calls = []
 
     with patch("results.scan.queries.dataset_name", side_effect=lambda i, t: f"000{i}_{t}"), \
-         patch("results.scan.queries.iter_windowed_files", return_value=[(1, "f", 0, 1)]), \
+         patch("results.scan.heldout_files", return_value=[("f", None)]), \
          patch("results.scan._run_on_process_pool", return_value=iter([])):
         run_scan(
             cfg, np.array([0.5]), delivered, all_events=True,
@@ -216,7 +247,7 @@ def test_on_plan_fires_before_on_dataset_for_a_fully_resumed_dataset(tmp_path):
     }
 
     with patch("results.scan.queries.dataset_name", return_value="0001_mH1_mS1_ct1"), \
-         patch("results.scan.queries.iter_windowed_files", return_value=[(1, "f", 0, 1)]), \
+         patch("results.scan.heldout_files", return_value=[("f", None)]), \
          patch("results.scan.checkpoint.already_done", return_value=True), \
          patch("results.scan.checkpoint.read", return_value=fake_result), \
          patch("results.scan._run_on_process_pool", return_value=iter([])):
@@ -243,8 +274,8 @@ def test_on_plan_reports_how_many_files_were_resumed(tmp_path):
         return file == "f1"  # only one of the two already scored
 
     with patch("results.scan.queries.dataset_name", return_value="0001_mH1_mS1_ct1"), \
-         patch("results.scan.queries.iter_windowed_files",
-               return_value=[(1, "f1", 0, 2), (2, "f2", 1, 2)]), \
+         patch("results.scan.heldout_files",
+               return_value=[("f1", None), ("f2", None)]), \
          patch("results.scan.checkpoint.already_done", side_effect=fake_done), \
          patch("results.scan.checkpoint.read", return_value=fake_result), \
          patch("results.scan._run_on_process_pool", return_value=iter([("0001_mH1_mS1_ct1", fake_result)])):
@@ -256,3 +287,86 @@ def test_on_plan_reports_how_many_files_were_resumed(tmp_path):
         )
 
     assert seen == {"total_files": 1, "total_datasets": 1, "resumed": 1}
+
+
+def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
+    from results import checkpoint
+    from results.scan import JET_PT_BINS
+
+    datasets = ["mc.801166.JZ1.deriv", "mc.801167.JZ2.deriv"]
+    config = FetchConfig(
+        background=datasets,
+        background_xsec={
+            801166: {"cross_section_pb": 100., "filter_efficiency": 1.},
+            801167: {"cross_section_pb": 1., "filter_efficiency": 1.},
+        },
+        results_preselection_efficiencies=dict(zip(datasets, [0.001, 0.1])),
+    )
+    delivered = {}
+    for index, dataset in enumerate(datasets, 1):
+        name = f"000{index}_JZ{index}"
+        delivered[name] = ["cached.root"]
+        counter = WeightedCounter()
+        counter.add(np.ones(100), [np.arange(100) < (1 if index == 1 else 10)])
+        checkpoint.write(tmp_path, name, dataset, "cached.root", {
+            "is_signal": False, "raw_sum_of_weights": 100.,
+            "trigger_counter": counter, "veto_counter": counter,
+            "jet_pt_sum_w": np.zeros(len(JET_PT_BINS) - 1),
+            "jet_pt_sum_w_sq": np.zeros(len(JET_PT_BINS) - 1),
+        })
+    with patch("results.scan.heldout_files", return_value=[("cached.root", None)]), \
+         patch("results.queries.deliver_all") as deliver:
+        scan = run_scan(config, np.array([0.5]), delivered, checkpoint_dir=tmp_path)
+    deliver.assert_not_called()
+    for key in ("current_trigger_background", "veto_background"):
+        assert scan[key].efficiency()[0][0] == pytest.approx(11 / 200)
+        assert scan[key].fired_weight[0] / scan["inclusive_background_yield"] == pytest.approx(11 / 101000)
+
+
+def test_roc_selector_pairs_each_dataset_with_the_opposite_aggregate(tmp_path):
+    from results import report
+
+    signal, background, one_signal, one_background = [WeightedCounter(2) for _ in range(4)]
+    current_signal, current_background, base_s, base_b = [WeightedCounter(1) for _ in range(4)]
+    for counter in (signal, background, one_signal, one_background, current_signal, current_background, base_s, base_b):
+        counter.total_weight = counter.total_weight_sq = 4
+        counter.fired_weight[:] = 1
+
+    sig, bg, missing = "mc.mH125_mS55_ct1", "mc.801166.JZ1", "mc.801167.JZ2"
+    scan = dict(veto_signal=signal, veto_background=background,
+                current_trigger_signal=current_signal, current_trigger_background=current_background,
+                signal_datasets=[sig], dataset_status={sig: "Scored", bg: "Scored", missing: "No held-out events"},
+                per_dataset={sig: (True, base_s, one_signal), bg: (False, base_b, one_background)},
+                preselection_trigger=None, all_events=True,
+                fiducial=dict(lxy_min=0, lxy_max=1, pt_min=0, abs_eta_max=1, matched_jet_delta_r=0.4))
+    path = tmp_path / "results.html"
+    with patch.object(report, "build_roc_figure", wraps=report.build_roc_figure) as plot:
+        report.render_report(scan, path)
+
+    assert [call.args[:4] for call in plot.call_args_list] == [
+        (signal, background, current_signal, current_background),
+        (one_signal, background, base_s, current_background),
+        (signal, one_background, current_signal, base_b),
+    ]
+    document = path.read_text()
+    assert document.count("<option ") == 4
+    assert document.count("data:image/png;base64,") == 3
+    assert 'class="panel active" id="panel-0"' in document
+    assert "No held-out events" in document
+    assert "Per-dataset results" not in document
+
+
+def test_veto_score_uses_vector_pt_and_eta_properties():
+    from unittest.mock import Mock
+    from results.veto_emulation import score
+    from tests.fetch.test_processing import load_tiny_track_model, make_full_chunk
+
+    jets = make_full_chunk(is_signal=False)
+    model = Mock()
+    model.predict.return_value = np.array([0.8, 0.2])
+    with patch("results.veto_emulation.load_models", return_value=(load_tiny_track_model(), model)):
+        scored = score(jets)
+    matrix = model.predict.call_args.args[0]
+    assert matrix.feature_names[:2] == ["jet_pt", "jet_eta"]
+    np.testing.assert_allclose(matrix.get_data().toarray()[:, :2], [[50., 0.], [5., 0.]])
+    np.testing.assert_allclose(scored.bdt_score.to_list(), [[0.8, 0.2]])

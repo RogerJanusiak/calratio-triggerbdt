@@ -1,11 +1,3 @@
-"""rjbdt.py's `fetch_callback` duplicates fetch/fetch.py's `fetch()` option
-list and manually forwards each one to it - these tests exist because that
-duplication can silently drift (a new fetch.py option not added here is just
-dropped, with no error): they check every option reaches run_fetch with the
-value the user passed.
-"""
-
-from pathlib import Path
 from unittest.mock import patch
 
 from typer.testing import CliRunner
@@ -15,24 +7,28 @@ from rjbdt import app
 runner = CliRunner()
 
 
-def test_fetch_forwards_only_flag_to_run_fetch():
-    with patch("rjbdt.run_fetch") as mock_run_fetch:
-        result = runner.invoke(app, ["fetch", "--only", "JZ4"])
+def test_fetch_selects_dataset_and_format(tmp_path):
+    from core.config import FetchConfig
 
-    assert result.exit_code == 0, result.output
-    assert mock_run_fetch.call_args.kwargs["only"] == "JZ4"
-
-
-def test_fetch_only_defaults_to_none():
-    with patch("rjbdt.run_fetch") as mock_run_fetch:
-        result = runner.invoke(app, ["fetch"])
-
-    assert result.exit_code == 0, result.output
-    assert mock_run_fetch.call_args.kwargs["only"] is None
+    model = tmp_path / "model.json"
+    model.touch()
+    for args, expected_format, expected_datasets in [
+        ([], "aod", ["JZ3", "JZ4"]),
+        (["--daod", "--only", "JZ4"], "daod", ["JZ4"]),
+    ]:
+        config = FetchConfig(output_dir=tmp_path, track_model=model, background=["JZ3", "JZ4"])
+        with patch("core.config.load_config", return_value=config), \
+             patch("fetch.query.load_track_model"), \
+             patch("core.config.build_fetch_plan", return_value=([], 0)) as plan:
+            result = runner.invoke(app, ["fetch", "--no-report", *args])
+        assert result.exit_code == 0, result.output
+        datasets, selected_config = plan.call_args.args
+        assert selected_config.input_format == expected_format
+        assert [dataset for dataset, _ in datasets] == expected_datasets
 
 
 def test_fetch_clear_subcommand_does_not_trigger_a_fetch(tmp_path):
-    with patch("rjbdt.run_fetch") as mock_run_fetch:
+    with patch("fetch.fetch.run_plan") as mock_run_fetch:
         result = runner.invoke(app, ["fetch", "clear", str(tmp_path), "--yes"])
 
     assert result.exit_code == 0, result.output

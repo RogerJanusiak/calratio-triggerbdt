@@ -16,6 +16,20 @@ def test_deliver_all_returns_the_delivered_results(monkeypatch):
     assert result == fake_results
 
 
+def test_deliver_all_keeps_partial_datasets(monkeypatch):
+    seen = {}
+
+    def fake_deliver(spec, progress_bar, fail_if_incomplete):
+        seen["fail_if_incomplete"] = fail_if_incomplete
+        return {"0001_JZ4": ["file1.root"]}
+
+    monkeypatch.setattr("core.query.deliver", fake_deliver)
+
+    deliver_all(samples=[], config=FetchConfig())
+
+    assert seen["fail_if_incomplete"] is False
+
+
 def test_deliver_all_raises_when_servicex_returns_nothing(monkeypatch):
     monkeypatch.setattr(
         "core.query.deliver",

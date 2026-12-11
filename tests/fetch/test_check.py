@@ -2,10 +2,12 @@ import json
 from pathlib import Path
 
 import awkward as ak
+import numpy as np
 import pytest
 import xgboost as xgb
 
 from fetch.check import (
+    build_histogram_figure,
     _background_leading_truth_pt_by_tag,
     derive_histogram_arrays,
     discover_dataset_stems,
@@ -64,6 +66,7 @@ def make_rows(is_signal: bool) -> ak.Array:
         chunk = ak.with_field(chunk, [[40.0], [55.0]], "llp_pt")
         chunk = ak.with_field(chunk, [[0.0], [0.1]], "llp_eta")
         chunk = ak.with_field(chunk, [[0.0], [0.1]], "llp_phi")
+        chunk = ak.with_field(chunk, [[3000.0], [3000.0]], "llp_Lxy")
 
     config = FetchConfig(
         jet_pt_min=30.0, calratio_log_ratio_cut=1.2, track_jet_delta_r=0.4, llp_jet_delta_r=0.4
@@ -200,6 +203,7 @@ def make_background_rows(tags: list[str]) -> ak.Array:
     return ak.Array(
         {
             "signal": [0] * n,
+            "is_signal": [0] * n,
             "leading_truth_jet_pt": [50.0 + i for i in range(n)],
             "mcEventWeight": [1.0] * n,
             "dsid": [TAG_TO_DSID[t] for t in tags],
@@ -287,6 +291,7 @@ def make_multi_jet_background_rows() -> ak.Array:
     return ak.Array(
         {
             "signal": [0, 0, 0, 0, 1],
+            "is_signal": [0, 0, 0, 0, 1],
             "leading_truth_jet_pt": [120.0, 120.0, 300.0, 25.0, 999.0],
             "mcEventWeight": [3.0, 3.0, 2.0, 5.0, 1.0],
             "dsid": [801169, 801169, 801169, 801166, 801166],
@@ -304,3 +309,32 @@ def test_dedups_to_one_entry_per_event_for_background_leading_truth_pt():
     assert pt_by_tag["JZ1"][0].tolist() == [25.0]  # the 999 GeV signal row is excluded
 
 
+
+
+def test_background_leading_truth_pt_ignores_label_zero_rows_from_signal_datasets():
+    # A jet near a non-fiducial LLP: signal==0 but from a signal dataset, so
+    # it has no cross section and must not be treated as background.
+    rows = make_multi_jet_background_rows()
+    rows = ak.with_field(rows, [0, 0, 0, 0, 0], "signal")
+    rows = ak.with_field(rows, [801169, 801169, 801169, 801166, 537567], "dsid")  # no xsec entry
+
+    pt_by_tag = _background_leading_truth_pt_by_tag(rows, BACKGROUND_XSEC)
+
+    assert sorted(pt_by_tag) == ["JZ1", "JZ4"]
+
+
+def test_build_histogram_figure_skips_an_all_nan_series():
+    # e.g. jet_width on HLT jets, which have no Width attribute.
+    values = np.full(5, np.nan)
+
+    figure = build_histogram_figure("jet_width", [("signal", values, np.ones(5), "red")])
+
+    assert figure is not None
+
+
+def test_build_histogram_figure_ignores_nan_entries_in_a_partly_finite_series():
+    values = np.array([1.0, 2.0, np.nan, 3.0])
+
+    figure = build_histogram_figure("jet_pt", [("signal", values, np.ones(4), "red")])
+
+    assert figure is not None

@@ -60,7 +60,7 @@ def test_train_command_invokes_training_with_defaults(monkeypatch, tmp_path):
     assert captured["input_dir"] == input_dir
     assert captured["output_model"] == Path("veto_bdt_xgb.json")
     assert captured["plot_dir"] is None
-    assert captured["report_path"] == Path("train_report.html")  # report is on by default
+    assert captured["report_path"] == Path("pages/train_report.html")  # report is on by default
     assert captured["apply_gev_cut"] is False
     assert captured["apply_calratio_cut"] is False
     assert captured["weight_background"] is False  # off by default

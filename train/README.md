@@ -29,7 +29,7 @@ Example:
 rjbdt train -o veto_bdt_xgb.json
 ```
 
-Every run writes `train_report.html` (self-contained: run summary, the four diagnostic plots, and the full training log - including XGBoost's `verbose_eval` progress table, which normally only prints to stdout) next to the current directory by default. Pass `--report-path` for a different location, or `--no-report` to skip it entirely:
+Every run writes `pages/train_report.html` (self-contained: run summary, the four diagnostic plots, and the full training log - including XGBoost's `verbose_eval` progress table, which normally only prints to stdout) by default. Pass `--report-path` for a different location, or `--no-report` to skip it entirely:
 
 ```bash
 rjbdt train /path/to/fetch/output -o veto_bdt_xgb.json --report-path reports/run1.html
@@ -48,7 +48,7 @@ rjbdt train /path/to/fetch/output -o veto_bdt_xgb.json --plot-dir plots/
 |---|---|---|---|
 | `INPUT_DIR` (argument) | | fetch default output dir | Directory of `fetch`'s `rjbdt fetch` output - every `*.parquet` file in it is used. |
 | `--output` | `-o` | `veto_bdt_xgb.json` | Path to save the trained model (XGBoost JSON format). |
-| `--report-path` | `-r` | `train_report.html` | Where to write the training report. |
+| `--report-path` | `-r` | `pages/train_report.html` | Where to write the training report. |
 | `--report`/`--no-report` | | `--report` (on) | Write the training report. On by default; pass `--no-report` to skip it. |
 | `--plot-dir` | | none | If set, also save the four diagnostic plots here as standalone PNGs. |
 | `--gev-cut` | | off | Restrict training to jets passing the trigger's GEV cut (`passes_gev`). |

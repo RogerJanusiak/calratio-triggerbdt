@@ -39,3 +39,6 @@ testpaths = ["tests"]
 markers = [
     "servicex: hits the live ServiceX service - needs credentials, see README",
 ]
+
+[tool.setuptools.package-data]
+core = ["samples.yaml", "aod_files.json.gz"]

@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from core.features import LABEL
+from core.processing import LABEL
 from train.training import compute_training_weights
 
 BACKGROUND_XSEC = {
@@ -99,3 +99,18 @@ def test_compute_training_weights_raises_for_background_dsid_missing_from_xsec()
 
     with pytest.raises(KeyError):
         compute_training_weights(df, background_xsec={})
+
+
+def test_compute_training_weights_signal_dataset_background_rows_stay_flat():
+    # Jets near non-fiducial LLPs: label 0, but from a signal dataset with no xsec.
+    df = pd.DataFrame({
+        "dsid": [999, 999, 1],
+        "is_signal": [1, 1, 0],
+        "mcEventWeight": [1.5, 2.0, 1.0],
+        LABEL: [1, 0, 0],
+    })
+
+    weight = compute_training_weights(df, BACKGROUND_XSEC)
+
+    assert weight[:2].tolist() == [1.0, 1.0]
+    assert weight[2] == pytest.approx(1.0 * 0.01 * 1000 * 0.5 / 10.0)
