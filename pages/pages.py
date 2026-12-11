@@ -25,7 +25,7 @@ def pages(
     ),
     output: Path = typer.Option(
         Path("pages/site/index.html"), "--output", "-o",
-        help="Where to write the combined HTML file (defaults to pages/site/index.html, matching GitLab Pages)",
+        help="Where to write the combined HTML file (defaults to pages/site/index.html, matching GitHub Pages)",
     ),
 ) -> None:
     """Combine the fetch/train/results reports into one HTML file."""

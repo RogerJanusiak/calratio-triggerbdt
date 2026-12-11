@@ -90,7 +90,7 @@ Combines whichever of the three reports above exist (`pages/fetch_report.html`, 
 rjbdt pages
 ```
 
-The individual reports in `pages/` are gitignored. To publish a snapshot, run `rjbdt pages` and commit `pages/site/index.html`. GitLab Pages publishes `pages/site/` from the default branch. Use `--fetch-report`, `--train-report`, and `--results-report` for custom input paths or `--output` for a different combined file.
+The individual reports in `pages/` are gitignored. To publish a snapshot, run `rjbdt pages` and commit `pages/site/index.html`. GitHub Actions runs the offline tests on pull requests and pushes to `main`. After the tests pass on `main`, it deploys `pages/site/` to GitHub Pages. Set the publishing source to **GitHub Actions** under **Settings → Pages**. Use `--fetch-report`, `--train-report`, and `--results-report` for custom input paths or `--output` for a different combined file.
 
 ## Testing
 
