@@ -2,6 +2,8 @@ from pathlib import Path
 from typing import Optional
 
 import typer
+from rich.progress import track
+
 from core.config import DEFAULT_CONFIG_FILE, select_input_format, set_logging
 
 from .clear import clear
@@ -21,7 +23,7 @@ def run_plan(plan, n_total: int, config, model) -> tuple[int, int, int]:
 
     samples = [build_sample(item.name, item.dataset, item.is_signal, config) for item in plan]
     results = deliver_all(samples, config)
-    for item in plan:
+    for item in track(plan, description="Processing datasets"):
         try:
             count = run_fetch(item.dataset, results[item.name], item.info, config, str(item.output), model=model)
             total_jets += count

@@ -35,13 +35,21 @@ def heldout_files(files, directory, dataset, all_events):
     remaining = None if all_events else 10_000
     for file in sorted(set(files), key=str):
         with uproot.open(file) as source:
-            ids = source["atlas_xaod_tree"].arrays(["runNumber", "eventNumber"], library="np")
-        pairs = zip(ids["runNumber"].tolist(), ids["eventNumber"].tolist())
-        keep = np.fromiter((pair not in reserved for pair in pairs), dtype=bool, count=len(ids["runNumber"]))
-        entries = np.flatnonzero(keep)[:remaining]
+            tree = source["atlas_xaod_tree"]
+            columns = ["runNumber", "eventNumber"]
+            if "passedPreselection" in tree:
+                columns.append("passedPreselection")
+            ids = tree.arrays(columns, library="np")
+        if "passedPreselection" in columns:
+            candidates = np.flatnonzero(ids["passedPreselection"])
+        else:
+            candidates = np.arange(len(ids["runNumber"]))
+        pairs = zip(ids["runNumber"][candidates].tolist(), ids["eventNumber"][candidates].tolist())
+        keep = np.fromiter((pair not in reserved for pair in pairs), dtype=bool, count=len(candidates))
+        entries = candidates[keep][:remaining]
         if not len(entries):
             continue
-        yield file, None if len(entries) == len(keep) else entries
+        yield file, None if len(entries) == len(ids["runNumber"]) else entries
         if remaining is not None:
             remaining -= len(entries)
             if remaining == 0:

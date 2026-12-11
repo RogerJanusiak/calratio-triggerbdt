@@ -3,6 +3,7 @@ from typing import Optional
 
 import numpy as np
 import typer
+from rich.progress import BarColumn, MofNCompleteColumn, Progress, TimeElapsedColumn
 
 from core.config import DEFAULT_CONFIG_FILE, DEFAULT_VETO_MODEL_PATH, select_input_format, set_logging
 
@@ -109,14 +110,40 @@ def results(
     if fetch_only:
         return
 
-    def show_plan(files, datasets, resumed):
-        print(f"{datasets} datasets: {resumed} files restored, {files} to score", flush=True)
+    with Progress("{task.description}", BarColumn(), MofNCompleteColumn(), TimeElapsedColumn()) as progress:
+        checking = progress.add_task("Checking held-out files and checkpoints", total=len(config.datasets()))
+        datasets = progress.add_task("Scoring datasets", visible=False)
+        files = progress.add_task("Scoring files", visible=False)
+        workers_task = progress.add_task("Workers busy", visible=False)
+        dataset_files = {}
 
-    scan = run_scan(
-        config, SCORE_CUTS, delivered, all_events=all_events, max_workers=workers,
-        checkpoint_dir=checkpoint_dir, resume=resume, on_plan=show_plan,
-        on_dataset=lambda name: print(f"Scored {name}", flush=True),
-    )
+        def show_plan(pending, total_datasets, resumed):
+            progress.remove_task(checking)
+            print(f"{total_datasets} datasets: {resumed} files restored, {pending} to score", flush=True)
+            progress.update(datasets, total=total_datasets, visible=True)
+            progress.update(files, completed=resumed, total=resumed + pending, visible=True)
+
+        def file_done(name, completed, total):
+            if name not in dataset_files:
+                dataset_files[name] = progress.add_task(name, total=total)
+            progress.update(dataset_files[name], completed=completed)
+            progress.advance(files)
+
+        def dataset_done(name):
+            if name in dataset_files:
+                progress.remove_task(dataset_files.pop(name))
+            progress.advance(datasets)
+            if not progress.console.is_terminal:
+                print(f"Scored {name}", flush=True)
+
+        scan = run_scan(
+            config, SCORE_CUTS, delivered, all_events=all_events, max_workers=workers,
+            checkpoint_dir=checkpoint_dir, resume=resume, on_plan=show_plan,
+            on_dataset=dataset_done, on_file_progress=file_done,
+            on_resume_progress=lambda done, total: progress.update(checking, completed=done, total=total),
+            on_worker_activity=lambda active, total: progress.update(
+                workers_task, completed=active, total=total, visible=True),
+        )
 
     from results.report import render_report
 

@@ -83,6 +83,8 @@ def _run_on_process_pool(jobs, task_args, max_workers, on_worker_activity):
             pool.submit(_process_file, name, dataset, is_signal, file, entries, *task_args): name
             for name, dataset, is_signal, file, entries in jobs
         }
+        if futures and on_worker_activity is not None:
+            on_worker_activity(min(len(futures), max_workers), max_workers)
         for finished, future in enumerate(as_completed(futures), 1):
             if on_worker_activity is not None:
                 remaining = len(futures) - finished
@@ -219,6 +221,7 @@ def run_scan(
     split_hash = hashlib.sha256()
     status = {}
     coverage = {}
+    background_files = {}
 
     jobs = []
     datasets = {}
@@ -229,8 +232,8 @@ def run_scan(
 
     all_datasets = config.datasets()
     for i, (dataset, is_signal) in enumerate(all_datasets, 1):
-        if on_resume_progress is not None:
-            on_resume_progress(i, len(all_datasets))
+        if i > 1 and on_resume_progress is not None:
+            on_resume_progress(i - 1, len(all_datasets))
         info = parse_dataset(dataset, is_signal)
         name = queries.dataset_name(i, info.tag)
         expected_files = config.file_lists.get(dataset)
@@ -247,6 +250,8 @@ def run_scan(
             continue
         status[dataset] = "Scored"
         datasets[name] = (dataset, is_signal)
+        if not is_signal:
+            background_files[dataset] = delivered_files
         file_counts[name] = len(files)
         completed[name] = 0
         partial[name] = {
@@ -270,12 +275,14 @@ def run_scan(
                 continue
             jobs.append((name, dataset, is_signal, file, entries))
 
+    if all_datasets and on_resume_progress is not None:
+        on_resume_progress(len(all_datasets), len(all_datasets))
+
     if checkpoint_dir is not None:
         manifest["heldout_event_ids_v1"] = split_hash.hexdigest()
         checkpoint.check_manifest(checkpoint_dir, manifest)
 
-    scored_background = [did for did, signal in datasets.values() if not signal]
-    efficiencies = queries.background_preselection_efficiencies(config, scored_background)
+    efficiencies = queries.background_preselection_efficiencies(config, background_files)
     if on_plan is not None:
         on_plan(len(jobs), len(datasets), resumed)
     if on_dataset is not None:
