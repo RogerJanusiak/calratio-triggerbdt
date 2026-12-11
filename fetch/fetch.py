@@ -60,7 +60,7 @@ def fetch(
         help="Only fetch datasets whose DID contains this substring (e.g. 'JZ4')",
     ),
     report_path: Path = typer.Option(
-        Path("fetch_report.html"),
+        Path("pages/fetch_report.html"),
         "--report-path",
         "-r",
         help="Where to write the fetch report (self-contained HTML)",

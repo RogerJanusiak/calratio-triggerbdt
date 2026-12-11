@@ -462,6 +462,7 @@ def render_html_report(
 </body>
 </html>
 """
+    html_path.parent.mkdir(parents=True, exist_ok=True)
     html_path.write_text(document, encoding="utf-8")
 
 

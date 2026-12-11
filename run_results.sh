@@ -78,7 +78,7 @@ status)
     else
         echo "No log yet."
     fi
-    [ -f "$REPO/results_report.html" ] && ls -l "$REPO/results_report.html"
+    [ -f "$REPO/pages/results_report.html" ] && ls -l "$REPO/pages/results_report.html"
     ;;
 tail)
     tail -f "$LOG" | tr '\r' '\n'

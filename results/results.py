@@ -39,7 +39,7 @@ def results(
         help="Score all held-out events (default), or up to 10,000 per dataset with --limited-events.",
     ),
     report_path: Path = typer.Option(
-        Path("results_report.html"), "--report-path", "-r",
+        Path("pages/results_report.html"), "--report-path", "-r",
         help="Where to write the results report (self-contained HTML)",
     ),
     fetch_only: bool = typer.Option(

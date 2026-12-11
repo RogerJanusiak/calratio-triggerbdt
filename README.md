@@ -37,7 +37,7 @@ By default, fetch reads up to 20,000 events per dataset before the training/vali
 
 Every jet is written regardless of whether it would pass the trigger's GEV/CalRatio cuts - `passes_gev`/`passes_calratio` are kept as columns so those cuts can be applied (or changed) downstream without re-fetching.
 
-Once fetching is done, every run also writes a fetch report by default: it scans every dataset's output parquet in `output_dir` (not just what this run just fetched - so previously-skipped datasets are included too), summarizes each one (event/jet counts, signal/background split, GEV/CalRatio pass counts, sanity-check warnings), and writes a single self-contained HTML report with signal-vs-background histograms - one section per dataset, plus an aggregate section across every dataset found. Writes `fetch_report.html` in the current directory by default; pass `--report-path`/`-r` for a different location, or `--no-report` to skip it entirely.
+Once fetching is done, every run also writes a fetch report by default: it scans every dataset's output parquet in `output_dir` (not just what this run just fetched - so previously-skipped datasets are included too), summarizes each one (event/jet counts, signal/background split, GEV/CalRatio pass counts, sanity-check warnings), and writes a single self-contained HTML report with signal-vs-background histograms - one section per dataset, plus an aggregate section across every dataset found. Writes `pages/fetch_report.html` by default; pass `--report-path`/`-r` for a different location, or `--no-report` to skip it entirely.
 
 ## `rjbdt fetch clear` - delete fetched output
 
@@ -57,7 +57,7 @@ Trains an XGBoost model to replace the fixed-dR track veto with a jet-level BDT,
 rjbdt train -o veto_bdt_xgb.json
 ```
 
-Defaults to the fetch default output directory; pass a path to target a different one. Every run also writes `train_report.html` by default - a self-contained report with the training log and the standard diagnostic plots (eval-metric curve, overtraining check, ROC, feature importance); pass `--no-report` to skip it, or `--report-path` for a different location.
+Defaults to the fetch default output directory; pass a path to target a different one. Every run also writes `pages/train_report.html` by default - a self-contained report with the training log and the standard diagnostic plots (eval-metric curve, overtraining check, ROC, feature importance); pass `--no-report` to skip it, or `--report-path` for a different location.
 
 ## `rjbdt results` - score the veto BDT on held-out data
 
@@ -84,13 +84,13 @@ The results command prints how many files were restored or need scoring, then re
 
 ## `rjbdt pages` - combine the reports into one file
 
-Combines whichever of the three reports above exist (`fetch_report.html`, `train_report.html`, `results_report.html`) into a single self-contained HTML file: one shared header, then each report stacked as its own section with a short "what this page shows" description prepended. Missing reports are skipped, not an error.
+Combines whichever of the three reports above exist (`pages/fetch_report.html`, `pages/train_report.html`, `pages/results_report.html`) into a single self-contained HTML file: one shared header, then each report stacked as its own section with a short "what this page shows" description prepended. Missing reports are skipped, not an error.
 
 ```bash
 rjbdt pages
 ```
 
-Writes `public/index.html` by default - matching [GitLab Pages](https://docs.gitlab.com/ee/user/project/pages/)' convention, so `git add public/index.html && git commit` is all it takes to publish it: the repo's `pages` CI job (`.gitlab-ci.yml`) just hands whatever's committed there to GitLab Pages, it doesn't regenerate anything itself (the real reports need ServiceX/training data this repo's CI doesn't have). Pass `--fetch-report`/`--train-report`/`--results-report` to point at reports somewhere other than the current directory, or `--output`/`-o` for a different file location.
+The individual reports in `pages/` are gitignored. To publish a snapshot, run `rjbdt pages` and commit `pages/site/index.html`. GitLab Pages publishes `pages/site/` from the default branch. Use `--fetch-report`, `--train-report`, and `--results-report` for custom input paths or `--output` for a different combined file.
 
 ## Testing
 

@@ -8,16 +8,11 @@ test:
     - python -m pytest -q -m "not servicex"
 
 create-pages:
+  stage: deploy
   image: alpine:latest
   pages:
-    # The folder that contains the files to be exposed at the Page URL
-    publish: public
+    publish: pages/site
   rules:
-    # This ensures that only pushes to the default branch will trigger
-    # a pages deploy
-    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH
-  # Functions that should be executed before the build script is run
-  before_script: []
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   script:
-    - test -d public || (echo "No public/ directory committed yet - run 'rjbdt
-      pages' and commit its output first" && exit 1)
+    - test -s pages/site/index.html

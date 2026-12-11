@@ -12,20 +12,20 @@ console = Console()
 @app.command()
 def pages(
     fetch_report: Path = typer.Option(
-        Path("fetch_report.html"), "--fetch-report",
+        Path("pages/fetch_report.html"), "--fetch-report",
         help="rjbdt fetch's report - skipped if it doesn't exist",
     ),
     train_report: Path = typer.Option(
-        Path("train_report.html"), "--train-report",
+        Path("pages/train_report.html"), "--train-report",
         help="rjbdt train's report - skipped if it doesn't exist",
     ),
     results_report: Path = typer.Option(
-        Path("results_report.html"), "--results-report",
+        Path("pages/results_report.html"), "--results-report",
         help="rjbdt results' report - skipped if it doesn't exist",
     ),
     output: Path = typer.Option(
-        Path("public/index.html"), "--output", "-o",
-        help="Where to write the combined HTML file (defaults to public/index.html, matching GitLab Pages)",
+        Path("pages/site/index.html"), "--output", "-o",
+        help="Where to write the combined HTML file (defaults to pages/site/index.html, matching GitLab Pages)",
     ),
 ) -> None:
     """Combine the fetch/train/results reports into one HTML file."""

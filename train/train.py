@@ -36,7 +36,7 @@ def train(
         help="If set, also save the diagnostic plots here as standalone PNGs",
     ),
     report_path: Path = typer.Option(
-        Path("train_report.html"),
+        Path("pages/train_report.html"),
         "--report-path",
         "-r",
         help="Where to write the training report (self-contained HTML with "
