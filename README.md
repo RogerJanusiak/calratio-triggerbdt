@@ -4,12 +4,14 @@ The `rjbdt` CLI fetches training data, trains the per-jet veto BDT, scores held-
 
 | Analysis step | Where to read the code |
 | --- | --- |
-| Input containers, datasets, cuts and units | [core/config.py](core/config.py), [core/samples.yaml](core/samples.yaml) |
-| Events and objects requested from ServiceX | [fetch/query.py](fetch/query.py) for training, [results/queries.py](results/queries.py) for evaluation |
-| CalRatio cut, LLP matching and track features | [core/processing.py](core/processing.py) |
-| Jet labels, training weights and train/validation split | [fetch/processing.py](fetch/processing.py), [train/training.py](train/training.py) |
-| Current trigger and BDT decisions | [results/base_emulation.py](results/base_emulation.py), [results/veto_emulation.py](results/veto_emulation.py) |
-| Event counts and JZ normalization | `_score_file` and `_combine_datasets` in [results/scan.py](results/scan.py), [core/weighting.py](core/weighting.py) |
+| Input containers, datasets, cuts and units | [calratiobdt/core/config.py](calratiobdt/core/config.py), [calratiobdt/core/samples.yaml](calratiobdt/core/samples.yaml) |
+| Events and objects requested from ServiceX | [calratiobdt/fetch/query.py](calratiobdt/fetch/query.py) for training, [calratiobdt/results/queries.py](calratiobdt/results/queries.py) for evaluation |
+| CalRatio cut, LLP matching and track features | [calratiobdt/core/processing.py](calratiobdt/core/processing.py) |
+| Jet labels, training weights and train/validation split | [calratiobdt/fetch/processing.py](calratiobdt/fetch/processing.py), [calratiobdt/train/training.py](calratiobdt/train/training.py) |
+| Current trigger and BDT decisions | [calratiobdt/results/base_emulation.py](calratiobdt/results/base_emulation.py), [calratiobdt/results/veto_emulation.py](calratiobdt/results/veto_emulation.py) |
+| Event counts and JZ normalization | `_score_file` and `_combine_datasets` in [calratiobdt/results/scan.py](calratiobdt/results/scan.py), [calratiobdt/core/weighting.py](calratiobdt/core/weighting.py) |
+
+The Python package lives in `calratiobdt/`. The [jet veto model](models/veto_bdt_xgb.json) is the default training output and scoring input. For track scores, the editable checkout reads `../calratiotrackbdt/models/track_pileup_xgb.json` from the sibling repository.
 
 ## Setup
 
@@ -31,7 +33,7 @@ rjbdt fetch -v
 
 For AODs the query is also restricted to the `HLT_j0_L1jJ160` trigger (`trigger:` in the YAML; null disables it): only events that fired it, and only jets matching an HLT jet from it (dR < 0.01), are kept. DAODs carry no HLT navigation, so this is skipped for them. HLT jets also have no `Width` attribute, so on AOD `jet_width` is NaN.
 
-(Uses `core/samples.yaml` by default; pass `--config` to override. See `rjbdt fetch --help` for options like `--output-dir`, `--max-events`, `--num-files`, and `--only`.)
+(Uses `calratiobdt/core/samples.yaml` by default; pass `--config` to override. See `rjbdt fetch --help` for options like `--output-dir`, `--max-events`, `--num-files`, and `--only`.)
 
 By default, fetch reads up to 20,000 events per dataset before the training/validation split. For AOD, this counts events after the ServiceX trigger selection. The configured files can yield fewer events. Use `--max-events N` for a smaller sample. Fetch skips existing datasets, so use a fresh `--output-dir` when rebuilding an older sample.
 
@@ -51,10 +53,10 @@ Defaults to the fetch default output directory; pass a path to target a differen
 
 ## `rjbdt train` - train the jet-level veto BDT
 
-Trains an XGBoost model to replace the fixed-dR track veto with a jet-level BDT, from `rjbdt fetch`'s parquet output. See [train/README.md](train/README.md) for full details (features, weighting, train/val split).
+Trains an XGBoost model to replace the fixed-dR track veto with a jet-level BDT, from `rjbdt fetch`'s parquet output. See [calratiobdt/train/README.md](calratiobdt/train/README.md) for full details (features, weighting, train/val split).
 
 ```bash
-rjbdt train -o veto_bdt_xgb.json
+rjbdt train -o models/veto_bdt_xgb.json
 ```
 
 Defaults to the fetch default output directory; pass a path to target a different one. Every run also writes `pages/train_report.html` by default - a self-contained report with the training log and the standard diagnostic plots (eval-metric curve, overtraining check, ROC, feature importance); pass `--no-report` to skip it, or `--report-path` for a different location.

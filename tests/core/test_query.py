@@ -1,13 +1,13 @@
 import pytest
 
-from core.config import FetchConfig
-from core.query import deliver_all
+from calratiobdt.core.config import FetchConfig
+from calratiobdt.core.query import deliver_all
 
 
 def test_deliver_all_returns_the_delivered_results(monkeypatch):
     fake_results = {"0001_JZ4": ["file1.root"]}
     monkeypatch.setattr(
-        "core.query.deliver",
+        "calratiobdt.core.query.deliver",
         lambda spec, progress_bar, fail_if_incomplete: fake_results,
     )
 
@@ -23,7 +23,7 @@ def test_deliver_all_keeps_partial_datasets(monkeypatch):
         seen["fail_if_incomplete"] = fail_if_incomplete
         return {"0001_JZ4": ["file1.root"]}
 
-    monkeypatch.setattr("core.query.deliver", fake_deliver)
+    monkeypatch.setattr("calratiobdt.core.query.deliver", fake_deliver)
 
     deliver_all(samples=[], config=FetchConfig())
 
@@ -32,7 +32,7 @@ def test_deliver_all_keeps_partial_datasets(monkeypatch):
 
 def test_deliver_all_raises_when_servicex_returns_nothing(monkeypatch):
     monkeypatch.setattr(
-        "core.query.deliver",
+        "calratiobdt.core.query.deliver",
         lambda spec, progress_bar, fail_if_incomplete: {},
     )
 

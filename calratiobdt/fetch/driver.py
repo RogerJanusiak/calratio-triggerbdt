@@ -1,0 +1,106 @@
+import json
+import logging
+from typing import Optional
+
+import awkward as ak
+import xgboost as xgb
+
+from calratiobdt.core.config import DatasetInfo, FetchConfig
+from calratiobdt.core.processing import iter_chunks
+from calratiobdt.fetch.processing import chunk_weight_sum, transform_to_training
+from calratiobdt.fetch.query import load_track_model
+
+
+def write_chunk(data_queue: list, output: str, file_index: int) -> bool:
+    if not data_queue:
+        return False
+    full = ak.concatenate(data_queue, axis=0)
+    if len(full) == 0:
+        return False
+    ak.to_parquet(
+        full,
+        output.replace(".parquet", f"_{file_index:03d}.parquet"),
+        compression="ZSTD",
+        compression_level=-7,
+    )
+    return True
+
+
+def write_fetch_metadata(
+    output: str,
+    dataset: str,
+    info: DatasetInfo,
+    n_events: int,
+    n_jets: int,
+    sum_weight_total: float,
+    reserved_events=None,
+) -> None:
+    with open(output.replace(".parquet", "_n_events.json"), "w") as f:
+        json.dump(
+            {
+                **({"reserved_events": reserved_events} if reserved_events is not None else {}),
+                "dataset": dataset,
+                "dsid": info.dsid,
+                "tag": info.tag,
+                "is_signal": info.is_signal,
+                "n_events": n_events,
+                "n_jets": n_jets,
+                "sum_weight_total": sum_weight_total,
+            },
+            f,
+        )
+
+
+def run_fetch(dataset: str, files, info: DatasetInfo, config: FetchConfig, output: str,
+              model: Optional[xgb.Booster] = None) -> int:
+    if model is None:
+        model = load_track_model(config.track_model)
+
+    data_queue = []
+    file_index = 0
+    event_size = 0
+    jet_count = 0
+    n_signal = 0
+    event_offset = 0
+    sum_weight_total = 0.0
+    reserved_events = []
+
+    for chunk in iter_chunks(files, config, dataset):
+        if len(chunk) == 0:
+            continue
+
+        reserved_events.extend(zip(chunk["runNumber"].to_list(), chunk["eventNumber"].to_list()))
+        sum_weight_total += chunk_weight_sum(chunk)
+
+        rows = transform_to_training(chunk, model, config, info, event_offset)
+        event_offset += len(chunk)
+        if len(rows) == 0:
+            continue
+        data_queue.append(rows)
+        event_size += rows.nbytes
+        jet_count += len(rows)
+        n_signal += int(ak.sum(rows["signal"]))
+
+        if (event_size / 1_073_741_824) >= 4:
+            write_chunk(data_queue, output, file_index)
+            data_queue = []
+            file_index += 1
+            event_size = 0
+
+    write_chunk(data_queue, output, file_index)
+
+    write_fetch_metadata(
+        output,
+        dataset,
+        info,
+        n_events=event_offset,
+        n_jets=jet_count,
+        sum_weight_total=sum_weight_total,
+        reserved_events=reserved_events,
+    )
+
+    logging.info(
+        f"{dataset}: wrote {jet_count:,} jets from {event_offset:,} events "
+        f"({n_signal:,} signal / {jet_count - n_signal:,} background)"
+    )
+    return jet_count

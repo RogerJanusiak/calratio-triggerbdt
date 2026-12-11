@@ -1,6 +1,6 @@
 import numpy as np
 
-from results.utils import WeightedCounter
+from calratiobdt.results.utils import WeightedCounter
 
 
 def test_add_accumulates_across_multiple_calls():

@@ -3,8 +3,8 @@ import json
 import awkward as ak
 import pytest
 
-from core.config import DatasetInfo, FetchConfig
-from fetch.driver import run_fetch, write_chunk, write_fetch_metadata
+from calratiobdt.core.config import DatasetInfo, FetchConfig
+from calratiobdt.fetch.driver import run_fetch, write_chunk, write_fetch_metadata
 
 
 def make_dataset_info(is_signal: bool = False) -> DatasetInfo:
@@ -88,9 +88,9 @@ def test_run_fetch_aggregates_across_chunks_and_writes_output(monkeypatch, tmp_p
     def fake_transform_to_training(chunk, model, config, info, event_offset):
         return next(rows_per_chunk)
 
-    monkeypatch.setattr("fetch.driver.iter_chunks", fake_iter_chunks)
-    monkeypatch.setattr("fetch.driver.chunk_weight_sum", fake_chunk_weight_sum)
-    monkeypatch.setattr("fetch.driver.transform_to_training", fake_transform_to_training)
+    monkeypatch.setattr("calratiobdt.fetch.driver.iter_chunks", fake_iter_chunks)
+    monkeypatch.setattr("calratiobdt.fetch.driver.chunk_weight_sum", fake_chunk_weight_sum)
+    monkeypatch.setattr("calratiobdt.fetch.driver.transform_to_training", fake_transform_to_training)
 
     output = str(tmp_path / "ds.parquet")
     config = FetchConfig()
@@ -111,10 +111,10 @@ def test_run_fetch_aggregates_across_chunks_and_writes_output(monkeypatch, tmp_p
 
 
 def test_run_fetch_loads_model_when_none_given(monkeypatch, tmp_path):
-    monkeypatch.setattr("fetch.driver.iter_chunks", lambda files, config, dataset: iter([]))
+    monkeypatch.setattr("calratiobdt.fetch.driver.iter_chunks", lambda files, config, dataset: iter([]))
     load_calls = []
     monkeypatch.setattr(
-        "fetch.driver.load_track_model", lambda path: load_calls.append(path) or object()
+        "calratiobdt.fetch.driver.load_track_model", lambda path: load_calls.append(path) or object()
     )
 
     output = str(tmp_path / "ds.parquet")

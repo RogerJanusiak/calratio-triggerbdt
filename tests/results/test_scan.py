@@ -4,10 +4,10 @@ import awkward as ak
 import numpy as np
 import pytest
 
-from core.config import FetchConfig
-from core.weighting import PB_TO_FB
-from results.scan import _available_cpus, _dataset_weight_scale, _process_file, run_scan
-from results.utils import WeightedCounter
+from calratiobdt.core.config import FetchConfig
+from calratiobdt.core.weighting import PB_TO_FB
+from calratiobdt.results.scan import _available_cpus, _dataset_weight_scale, _process_file, run_scan
+from calratiobdt.results.utils import WeightedCounter
 
 
 def test_dataset_weight_scale_signal_is_inverse_of_sum_of_weights():
@@ -79,9 +79,9 @@ def test_process_file_returns_a_raw_unscaled_partial_result():
     scored_rows = ak.with_field(rows, [[0.1], [0.9], [0.2, 0.7]], "bdt_score")
     base_result = {"passed": ak.Array([True, False, True])}
 
-    with patch("results.scan.selected_batches", return_value=iter([rows])), \
-         patch("results.scan.base_emulation.apply_emulation", return_value=base_result), \
-         patch("results.scan.veto_emulation.score", return_value=scored_rows):
+    with patch("calratiobdt.results.scan.selected_batches", return_value=iter([rows])), \
+         patch("calratiobdt.results.scan.base_emulation.apply_emulation", return_value=base_result), \
+         patch("calratiobdt.results.scan.veto_emulation.score", return_value=scored_rows):
         result = _process_file(
             name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
             file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
@@ -96,7 +96,7 @@ def test_process_file_returns_a_raw_unscaled_partial_result():
     # fired at cut 0.5 for events 1 and 2 (weights 2+3=5), at cut 0.8 for
     # event 1 only (weight 2) - unscaled.
     assert list(result["veto_counter"].fired_weight) == pytest.approx([5.0, 2.0])
-    from results.scan import JET_PT_BINS
+    from calratiobdt.results.scan import JET_PT_BINS
     assert result["jet_pt_sum_w"].shape == (len(JET_PT_BINS) - 1,)
     assert result["jet_pt_sum_w"].sum() == pytest.approx(1.0 + 2.0 + 3.0)
     assert result["jet_pt_sum_w_sq"].sum() == pytest.approx(1.0 + 4.0 + 9.0)
@@ -120,9 +120,9 @@ def test_process_file_signal_counts_only_events_with_a_fiducial_llp():
     scored_rows = ak.with_field(kept, [[0.95], [0.6, 0.7]], "bdt_score")
     base_result = {"passed": ak.Array([True, True]), "jet_passed": ak.Array([[True], [True, True]])}
 
-    with patch("results.scan.selected_batches", return_value=iter([rows])), \
-         patch("results.scan.base_emulation.apply_emulation", return_value=base_result), \
-         patch("results.scan.veto_emulation.score", return_value=scored_rows):
+    with patch("calratiobdt.results.scan.selected_batches", return_value=iter([rows])), \
+         patch("calratiobdt.results.scan.base_emulation.apply_emulation", return_value=base_result), \
+         patch("calratiobdt.results.scan.veto_emulation.score", return_value=scored_rows):
         result = _process_file(
             name="0001_sig", dataset="mc.999999.mH1000_mS100_ct1000.deriv",
             is_signal=True, file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
@@ -138,9 +138,9 @@ def test_process_file_omits_jet_pt_and_jet_weight_for_signal():
     scored_rows = ak.with_field(rows, [[0.1], [0.9], [0.2, 0.7]], "bdt_score")
     base_result = {"passed": ak.Array([True, False, True]), "jet_passed": ak.Array([[True], [False], [True, True]])}
 
-    with patch("results.scan.selected_batches", return_value=iter([rows])), \
-         patch("results.scan.base_emulation.apply_emulation", return_value=base_result), \
-         patch("results.scan.veto_emulation.score", return_value=scored_rows):
+    with patch("calratiobdt.results.scan.selected_batches", return_value=iter([rows])), \
+         patch("calratiobdt.results.scan.base_emulation.apply_emulation", return_value=base_result), \
+         patch("calratiobdt.results.scan.veto_emulation.score", return_value=scored_rows):
         result = _process_file(
             name="0001_mH1000_mS100_ct1000", dataset="mc.999999.mH1000_mS100_ct1000.deriv",
             is_signal=True, file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
@@ -151,7 +151,7 @@ def test_process_file_omits_jet_pt_and_jet_weight_for_signal():
 
 
 def test_process_file_returns_none_when_the_file_has_no_surviving_rows():
-    with patch("results.scan.selected_batches", return_value=iter([])):
+    with patch("calratiobdt.results.scan.selected_batches", return_value=iter([])):
         result = _process_file(
             name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
             file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
@@ -161,7 +161,7 @@ def test_process_file_returns_none_when_the_file_has_no_surviving_rows():
 
 
 def test_process_file_returns_an_error_dict_instead_of_raising():
-    with patch("results.scan.selected_batches", side_effect=RuntimeError("boom")):
+    with patch("calratiobdt.results.scan.selected_batches", side_effect=RuntimeError("boom")):
         result = _process_file(
             name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
             file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
@@ -174,8 +174,8 @@ def test_process_file_also_catches_failures_after_the_read():
     """A failure while scoring has to come back as a value, not an exception."""
     rows = _fake_rows()
 
-    with patch("results.scan.selected_batches", return_value=iter([rows])), \
-         patch("results.scan.base_emulation.apply_emulation",
+    with patch("calratiobdt.results.scan.selected_batches", return_value=iter([rows])), \
+         patch("calratiobdt.results.scan.base_emulation.apply_emulation",
                side_effect=RuntimeError("model file missing")):
         result = _process_file(
             name="0001_JZ1", dataset="mc.999999.JZ1.deriv", is_signal=False,
@@ -188,25 +188,25 @@ def test_process_file_also_catches_failures_after_the_read():
 def test_available_cpus_respects_a_cgroup_v2_quota():
     from unittest.mock import mock_open
 
-    with patch("results.scan.os.cpu_count", return_value=96), \
+    with patch("calratiobdt.results.scan.os.cpu_count", return_value=96), \
          patch("builtins.open", mock_open(read_data="3200000 100000")), \
-         patch("results.scan.os.sched_getaffinity", return_value=set(range(96)), create=True):
+         patch("calratiobdt.results.scan.os.sched_getaffinity", return_value=set(range(96)), create=True):
         assert _available_cpus() == 32  # not 96
 
 
 def test_available_cpus_falls_back_to_cpu_count_when_quota_is_unlimited():
     from unittest.mock import mock_open
 
-    with patch("results.scan.os.cpu_count", return_value=8), \
+    with patch("calratiobdt.results.scan.os.cpu_count", return_value=8), \
          patch("builtins.open", mock_open(read_data="max 100000")), \
-         patch("results.scan.os.sched_getaffinity", return_value=set(range(8)), create=True):
+         patch("calratiobdt.results.scan.os.sched_getaffinity", return_value=set(range(8)), create=True):
         assert _available_cpus() == 8
 
 
 def test_available_cpus_survives_a_machine_with_no_cgroup_files():
-    with patch("results.scan.os.cpu_count", return_value=10), \
+    with patch("calratiobdt.results.scan.os.cpu_count", return_value=10), \
          patch("builtins.open", side_effect=OSError), \
-         patch("results.scan.os.sched_getaffinity", return_value=set(range(10)), create=True):
+         patch("calratiobdt.results.scan.os.sched_getaffinity", return_value=set(range(10)), create=True):
         assert _available_cpus() == 10
 
 
@@ -221,9 +221,9 @@ def test_on_resume_progress_ticks_once_per_dataset_in_order():
     delivered = {f"000{i}_mH1_mS1_ct1": [f"f{i}"] for i in range(1, 4)}
     calls = []
 
-    with patch("results.scan.queries.dataset_name", side_effect=lambda i, t: f"000{i}_{t}"), \
-         patch("results.scan.heldout_files", return_value=[("f", None)]), \
-         patch("results.scan._run_on_process_pool", return_value=iter([])):
+    with patch("calratiobdt.results.scan.queries.dataset_name", side_effect=lambda i, t: f"000{i}_{t}"), \
+         patch("calratiobdt.results.scan.heldout_files", return_value=[("f", None)]), \
+         patch("calratiobdt.results.scan._run_on_process_pool", return_value=iter([])):
         run_scan(
             cfg, np.array([0.5]), delivered, all_events=True,
             on_resume_progress=lambda done, total: calls.append((done, total)),
@@ -246,11 +246,11 @@ def test_on_plan_fires_before_on_dataset_for_a_fully_resumed_dataset(tmp_path):
         "trigger_counter": WeightedCounter(), "veto_counter": WeightedCounter(1),
     }
 
-    with patch("results.scan.queries.dataset_name", return_value="0001_mH1_mS1_ct1"), \
-         patch("results.scan.heldout_files", return_value=[("f", None)]), \
-         patch("results.scan.checkpoint.already_done", return_value=True), \
-         patch("results.scan.checkpoint.read", return_value=fake_result), \
-         patch("results.scan._run_on_process_pool", return_value=iter([])):
+    with patch("calratiobdt.results.scan.queries.dataset_name", return_value="0001_mH1_mS1_ct1"), \
+         patch("calratiobdt.results.scan.heldout_files", return_value=[("f", None)]), \
+         patch("calratiobdt.results.scan.checkpoint.already_done", return_value=True), \
+         patch("calratiobdt.results.scan.checkpoint.read", return_value=fake_result), \
+         patch("calratiobdt.results.scan._run_on_process_pool", return_value=iter([])):
         run_scan(
             cfg, np.array([0.5]), delivered, all_events=True,
             checkpoint_dir=tmp_path,
@@ -273,12 +273,12 @@ def test_on_plan_reports_how_many_files_were_resumed(tmp_path):
     def fake_done(checkpoint_dir, name, file):
         return file == "f1"  # only one of the two already scored
 
-    with patch("results.scan.queries.dataset_name", return_value="0001_mH1_mS1_ct1"), \
-         patch("results.scan.heldout_files",
+    with patch("calratiobdt.results.scan.queries.dataset_name", return_value="0001_mH1_mS1_ct1"), \
+         patch("calratiobdt.results.scan.heldout_files",
                return_value=[("f1", None), ("f2", None)]), \
-         patch("results.scan.checkpoint.already_done", side_effect=fake_done), \
-         patch("results.scan.checkpoint.read", return_value=fake_result), \
-         patch("results.scan._run_on_process_pool", return_value=iter([("0001_mH1_mS1_ct1", fake_result)])):
+         patch("calratiobdt.results.scan.checkpoint.already_done", side_effect=fake_done), \
+         patch("calratiobdt.results.scan.checkpoint.read", return_value=fake_result), \
+         patch("calratiobdt.results.scan._run_on_process_pool", return_value=iter([("0001_mH1_mS1_ct1", fake_result)])):
         run_scan(
             cfg, np.array([0.5]), delivered, all_events=True,
             checkpoint_dir=tmp_path,
@@ -290,8 +290,8 @@ def test_on_plan_reports_how_many_files_were_resumed(tmp_path):
 
 
 def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
-    from results import checkpoint
-    from results.scan import JET_PT_BINS
+    from calratiobdt.results import checkpoint
+    from calratiobdt.results.scan import JET_PT_BINS
 
     datasets = ["mc.801166.JZ1.deriv", "mc.801167.JZ2.deriv"]
     config = FetchConfig(
@@ -314,8 +314,8 @@ def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
             "jet_pt_sum_w": np.zeros(len(JET_PT_BINS) - 1),
             "jet_pt_sum_w_sq": np.zeros(len(JET_PT_BINS) - 1),
         })
-    with patch("results.scan.heldout_files", return_value=[("cached.root", None)]), \
-         patch("results.queries.deliver_all") as deliver:
+    with patch("calratiobdt.results.scan.heldout_files", return_value=[("cached.root", None)]), \
+         patch("calratiobdt.results.queries.deliver_all") as deliver:
         scan = run_scan(config, np.array([0.5]), delivered, checkpoint_dir=tmp_path)
     deliver.assert_not_called()
     for key in ("current_trigger_background", "veto_background"):
@@ -324,7 +324,7 @@ def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
 
 
 def test_roc_selector_pairs_each_dataset_with_the_opposite_aggregate(tmp_path):
-    from results import report
+    from calratiobdt.results import report
 
     signal, background, one_signal, one_background = [WeightedCounter(2) for _ in range(4)]
     current_signal, current_background, base_s, base_b = [WeightedCounter(1) for _ in range(4)]
@@ -358,13 +358,13 @@ def test_roc_selector_pairs_each_dataset_with_the_opposite_aggregate(tmp_path):
 
 def test_veto_score_uses_vector_pt_and_eta_properties():
     from unittest.mock import Mock
-    from results.veto_emulation import score
+    from calratiobdt.results.veto_emulation import score
     from tests.fetch.test_processing import load_tiny_track_model, make_full_chunk
 
     jets = make_full_chunk(is_signal=False)
     model = Mock()
     model.predict.return_value = np.array([0.8, 0.2])
-    with patch("results.veto_emulation.load_models", return_value=(load_tiny_track_model(), model)):
+    with patch("calratiobdt.results.veto_emulation.load_models", return_value=(load_tiny_track_model(), model)):
         scored = score(jets)
     matrix = model.predict.call_args.args[0]
     assert matrix.feature_names[:2] == ["jet_pt", "jet_eta"]

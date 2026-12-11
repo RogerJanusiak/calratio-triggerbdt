@@ -2,13 +2,13 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
-from rjbdt import app
+from calratiobdt.cli import app
 
 runner = CliRunner()
 
 
 def test_fetch_selects_dataset_and_format(tmp_path):
-    from core.config import FetchConfig
+    from calratiobdt.core.config import FetchConfig
 
     model = tmp_path / "model.json"
     model.touch()
@@ -17,9 +17,9 @@ def test_fetch_selects_dataset_and_format(tmp_path):
         (["--daod", "--only", "JZ4"], "daod", ["JZ4"]),
     ]:
         config = FetchConfig(output_dir=tmp_path, track_model=model, background=["JZ3", "JZ4"])
-        with patch("core.config.load_config", return_value=config), \
-             patch("fetch.query.load_track_model"), \
-             patch("core.config.build_fetch_plan", return_value=([], 0)) as plan:
+        with patch("calratiobdt.core.config.load_config", return_value=config), \
+             patch("calratiobdt.fetch.query.load_track_model"), \
+             patch("calratiobdt.core.config.build_fetch_plan", return_value=([], 0)) as plan:
             result = runner.invoke(app, ["fetch", "--no-report", *args])
         assert result.exit_code == 0, result.output
         datasets, selected_config = plan.call_args.args
@@ -28,7 +28,7 @@ def test_fetch_selects_dataset_and_format(tmp_path):
 
 
 def test_fetch_clear_subcommand_does_not_trigger_a_fetch(tmp_path):
-    with patch("fetch.fetch.run_plan") as mock_run_fetch:
+    with patch("calratiobdt.fetch.fetch.run_plan") as mock_run_fetch:
         result = runner.invoke(app, ["fetch", "clear", str(tmp_path), "--yes"])
 
     assert result.exit_code == 0, result.output
@@ -36,7 +36,7 @@ def test_fetch_clear_subcommand_does_not_trigger_a_fetch(tmp_path):
 
 
 def test_pages_command_is_registered_and_reaches_combine_reports(tmp_path):
-    with patch("pages.pages.combine_reports", return_value=["fetch"]) as mock_combine:
+    with patch("calratiobdt.pages.pages.combine_reports", return_value=["fetch"]) as mock_combine:
         result = runner.invoke(app, ["pages", "--output", str(tmp_path / "index.html")])
 
     assert result.exit_code == 0, result.output

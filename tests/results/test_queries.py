@@ -2,8 +2,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from core.config import FetchConfig
-import results.queries as queries
+from calratiobdt.core.config import FetchConfig
+import calratiobdt.results.queries as queries
 
 
 def test_legacy_scoring_files_use_fallback_only_for_missing_efficiencies(tmp_path):
