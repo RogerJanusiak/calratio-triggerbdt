@@ -1,3 +1,4 @@
+import hashlib
 import os
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -13,6 +14,7 @@ from core.weighting import expected_background_yield
 
 import results.base_emulation as base_emulation
 import results.checkpoint as checkpoint
+from results.split import heldout_files, selected_batches
 import results.queries as queries
 import results.veto_emulation as veto_emulation
 from results.utils import WeightedCounter
@@ -35,6 +37,7 @@ def _llp_fiducial_params(config: FetchConfig) -> dict:
 def _merge_into(accumulator: dict, result: Optional[dict]) -> None:
     if result is None:
         return
+    accumulator["event_count"] += result.get("event_count", 0)
     accumulator["raw_sum_of_weights"] += result["raw_sum_of_weights"]
     accumulator["trigger_counter"] += result["trigger_counter"]
     accumulator["veto_counter"] += result["veto_counter"]
@@ -77,8 +80,8 @@ def _ensure_models(veto_model_path, track_model_path) -> None:
 def _run_on_process_pool(jobs, task_args, max_workers, on_worker_activity):
     with ProcessPoolExecutor(max_workers=max_workers) as pool:
         futures = {
-            pool.submit(_process_file, name, dataset, is_signal, file, event_offset, *task_args): name
-            for name, dataset, is_signal, file, event_offset in jobs
+            pool.submit(_process_file, name, dataset, is_signal, file, entries, *task_args): name
+            for name, dataset, is_signal, file, entries in jobs
         }
         for finished, future in enumerate(as_completed(futures), 1):
             if on_worker_activity is not None:
@@ -105,7 +108,7 @@ def _process_file(
     dataset: str,
     is_signal: bool,
     file,
-    event_offset: int,
+    entries: Optional[np.ndarray],
     all_events: bool,
     score_cuts: np.ndarray,
     checkpoint_dir=None,
@@ -116,7 +119,7 @@ def _process_file(
     try:
         if veto_model_path is not None:
             _ensure_models(veto_model_path, track_model_path)
-        result = _score_file(dataset, is_signal, file, event_offset, all_events, score_cuts, config)
+        result = _score_file(dataset, is_signal, file, entries, all_events, score_cuts, config)
         if checkpoint_dir is not None:
             checkpoint.write(checkpoint_dir, name, dataset, file, result)
         return result
@@ -125,25 +128,27 @@ def _process_file(
 
 
 def _score_file(
-    dataset, is_signal, file, event_offset, all_events, score_cuts, config: Optional[FetchConfig] = None
+    dataset, is_signal, file, entries, all_events, score_cuts, config: Optional[FetchConfig] = None
 ) -> Optional[dict]:
     info = parse_dataset(dataset, is_signal)
     config = config or FetchConfig()
 
     trigger_counter = WeightedCounter()
     veto_counter = WeightedCounter(len(score_cuts))
+    event_count = 0
     raw_sum_of_weights = 0.0
     jet_pt_sum_w = np.zeros(len(JET_PT_BINS) - 1)
     jet_pt_sum_w_sq = np.zeros(len(JET_PT_BINS) - 1)
     any_rows = False
 
-    for rows in queries.iter_windowed_batches(file, event_offset, all_events):
+    for rows in selected_batches(file, entries):
         if is_signal:
             has_fiducial_llp = ak.to_numpy(ak.any(llp_fiducial_mask(rows, config), axis=1))
             rows = rows[has_fiducial_llp]
             if len(rows) == 0:
                 continue
         any_rows = True
+        event_count += len(rows)
         rows = ak.with_field(rows, info.dsid, "dsid")
         rows = ak.with_field(rows, info.tag, "tag")
 
@@ -180,6 +185,7 @@ def _score_file(
         return None
 
     result = {
+        "event_count": event_count,
         "is_signal": is_signal,
         "raw_sum_of_weights": raw_sum_of_weights,
         "trigger_counter": trigger_counter,
@@ -208,9 +214,11 @@ def run_scan(
     """Score held-out events and combine the weighted counters across datasets."""
     if checkpoint_dir is not None:
         checkpoint_dir = Path(checkpoint_dir)
-        checkpoint.check_manifest(checkpoint_dir, checkpoint.manifest_for(
-            score_cuts, all_events, veto_emulation.veto_model_path, JET_PT_CUT,
-            JET_PT_BINS, llp_fiducial=_llp_fiducial_params(config)))
+        manifest = checkpoint.manifest_for(score_cuts, all_events, veto_emulation.veto_model_path,
+                                           JET_PT_CUT, JET_PT_BINS, _llp_fiducial_params(config))
+    split_hash = hashlib.sha256()
+    status = {}
+    coverage = {}
 
     jobs = []
     datasets = {}
@@ -225,19 +233,24 @@ def run_scan(
             on_resume_progress(i, len(all_datasets))
         info = parse_dataset(dataset, is_signal)
         name = queries.dataset_name(i, info.tag)
-        try:
-            files = list(queries.iter_windowed_files(delivered[name], all_events))
-        except Exception as exc:
-            print(f"skipping {name}: {exc}")
+        expected_files = config.file_lists.get(dataset)
+        requested = (len(expected_files[:config.num_files_for(dataset)])
+                     if expected_files is not None else config.num_files_for(dataset))
+        delivered_files = list(delivered[name]) if name in delivered else []
+        coverage[dataset] = (len(delivered_files), requested)
+        if name not in delivered:
+            status[dataset] = "No delivery"
             continue
+        files = list(heldout_files(delivered_files, config.output_dir, dataset, all_events))
         if not files:
-            print(f"skipping {name}: no events in the test window")
+            status[dataset] = "No held-out events"
             continue
-
+        status[dataset] = "Scored"
         datasets[name] = (dataset, is_signal)
         file_counts[name] = len(files)
         completed[name] = 0
         partial[name] = {
+            "event_count": 0,
             "raw_sum_of_weights": 0.0,
             "trigger_counter": WeightedCounter(),
             "veto_counter": WeightedCounter(len(score_cuts)),
@@ -245,14 +258,21 @@ def run_scan(
             "jet_pt_sum_w_sq": np.zeros(len(JET_PT_BINS) - 1),
         }
 
-        for _file_number, file, event_offset, _total in files:
+        for file, entries in files:
+            split_hash.update(f"{dataset}\0{file}\0".encode())
+            split_hash.update(b"all" if entries is None else np.asarray(entries, dtype="<i8").tobytes())
+
             if resume and checkpoint_dir is not None and checkpoint.already_done(checkpoint_dir, name, file):
                 _merge_into(partial[name], checkpoint.read(
                     checkpoint.path_for(checkpoint_dir, name, file)))
                 completed[name] += 1
                 resumed += 1
                 continue
-            jobs.append((name, dataset, is_signal, file, event_offset))
+            jobs.append((name, dataset, is_signal, file, entries))
+
+    if checkpoint_dir is not None:
+        manifest["heldout_event_ids_v1"] = split_hash.hexdigest()
+        checkpoint.check_manifest(checkpoint_dir, manifest)
 
     scored_background = [did for did, signal in datasets.values() if not signal]
     efficiencies = queries.background_preselection_efficiencies(config, scored_background)
@@ -274,14 +294,18 @@ def run_scan(
             on_file_progress(name, completed[name], file_counts[name])
 
         if result is not None and "error" in result:
-            print(f"skipping a file in {name}: {result['error']}")
+            raise RuntimeError(f"Could not score {name}: {result['error']}")
         else:
             _merge_into(partial[name], result)
 
         if on_dataset is not None and completed[name] == file_counts[name]:
             on_dataset(name)
 
-    return _combine_datasets(config, score_cuts, datasets, partial, efficiencies)
+    scan = _combine_datasets(config, score_cuts, datasets, partial, efficiencies)
+    scan["all_events"] = all_events
+    scan["file_coverage"] = coverage
+    scan["dataset_status"] = status
+    return scan
 
 
 def _combine_datasets(config, score_cuts, datasets, partial, efficiencies):
@@ -334,6 +358,13 @@ def _combine_datasets(config, score_cuts, datasets, partial, efficiencies):
         "veto_background": veto_background,
         "background_jet_pt": background_jet_pt,
         "inclusive_background_yield": inclusive_background_yield,
+        "event_counts": {dataset: partial[name]["event_count"] for name, (dataset, _) in datasets.items()},
+        "signal_datasets": config.signal,
+        "score_cuts": np.asarray(score_cuts),
+        "display_cut_index": int(np.argmin(np.abs(np.asarray(score_cuts) - 0.75))),
+        "per_dataset": {dataset: (signal, partial[name]["trigger_counter"], partial[name]["veto_counter"])
+                        for name, (dataset, signal) in datasets.items()},
+        "fiducial": _llp_fiducial_params(config),
         "preselection_trigger": config.active_trigger,
         "preselection_efficiencies": efficiencies,
     }

@@ -33,10 +33,12 @@ def write_fetch_metadata(
     n_events: int,
     n_jets: int,
     sum_weight_total: float,
+    reserved_events=None,
 ) -> None:
     with open(output.replace(".parquet", "_n_events.json"), "w") as f:
         json.dump(
             {
+                **({"reserved_events": reserved_events} if reserved_events is not None else {}),
                 "dataset": dataset,
                 "dsid": info.dsid,
                 "tag": info.tag,
@@ -61,11 +63,13 @@ def run_fetch(dataset: str, files, info: DatasetInfo, config: FetchConfig, outpu
     n_signal = 0
     event_offset = 0
     sum_weight_total = 0.0
+    reserved_events = []
 
     for chunk in iter_chunks(files, config, dataset):
         if len(chunk) == 0:
             continue
 
+        reserved_events.extend(zip(chunk["runNumber"].to_list(), chunk["eventNumber"].to_list()))
         sum_weight_total += chunk_weight_sum(chunk)
 
         rows = transform_to_training(chunk, model, config, info, event_offset)
@@ -92,6 +96,7 @@ def run_fetch(dataset: str, files, info: DatasetInfo, config: FetchConfig, outpu
         n_events=event_offset,
         n_jets=jet_count,
         sum_weight_total=sum_weight_total,
+        reserved_events=reserved_events,
     )
 
     logging.info(

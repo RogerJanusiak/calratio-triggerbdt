@@ -279,3 +279,14 @@ def test_load_config_reads_file_lists_file_relative_to_config(tmp_path):
         "user.x:ds1": ["root://a//1.root"],
         "user.x:ds2": ["root://a//9.root"],
     }
+
+
+def test_bundled_aod_config_covers_every_dataset():
+    from core.config import DEFAULT_CONFIG_FILE, load_config
+
+    config = load_config(DEFAULT_CONFIG_FILE)
+    active = {did for did, _ in config.datasets()}
+    assert set(config.file_lists) == active
+    assert set(config.num_files_overrides) <= active
+    assert all(config.file_lists[did] and config.num_files_for(did) > 0 for did in active)
+    assert not config.output_dir.is_absolute()

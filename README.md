@@ -59,11 +59,13 @@ Defaults to the fetch default output directory; pass a path to target a differen
 
 ## `rjbdt results` - score the veto BDT on held-out data
 
-Scores the trained veto BDT and the current trigger emulation on the held-out window and writes `results_report.html`.
+Results excludes training events by dataset DID, run number and event number. Point `--training-dir` to the fetch output used for the model (default `training_data/` or the configured `output_dir`). New fetch metadata records every reserved event. Older fetches exclude all IDs represented in the training parquet and verify its row count against the metadata. The bounded scan takes up to 10,000 eligible events per dataset in sorted file order. `--all-events` scores all eligible events. The HTML report shows each dataset’s current-trigger result, BDT acceptance or efficiency at score 0.75, and the full threshold curves.
 
 ```bash
 rjbdt results --all-events
 ```
+
+The default config ships with its AOD file lists. Fetch requests two files per signal dataset and 50, 24 and four files for JZ1, JZ2 and JZ3 respectively. The bounded results run multiplies these limits by three, capped at the available inputs.
 
 The results ROC measures background acceptance among preselected events. Each JZ slice contributes in proportion to its cross section, generator filter efficiency, and generator-weighted results preselection efficiency. The report also gives the current trigger acceptance including preselection for the scored background datasets.
 
@@ -71,7 +73,7 @@ With a trigger enabled on AOD, the scoring files contain only selected events. R
 
 Work is split one **file** per worker process, so a single large dataset uses the whole pool rather than one core, and only one file's events are ever in memory at a time. `--workers` defaults to the CPU quota this process is actually allowed (a cgroup quota on a cluster pod, not the node's core count), since oversubscribing makes every worker slower and multiplies memory.
 
-Each file's contribution is written to `--checkpoint-dir` (default `results_checkpoints/`) as soon as it is scored, recording which dataset and file it came from. A rerun skips any file already recorded there and restores its saved contribution instead, so an interrupted scan resumes rather than starting over - a full `--all-events` scan is hours long, and analysis-facility pods get recycled mid-run. Resuming reproduces the uninterrupted totals exactly: restored files are folded in before any normalization, because a dataset's weight scaling depends on the sum of weights over all of its files.
+Each file's contribution is written to `--checkpoint-dir` (default `results_checkpoints_by_id/`) as soon as it is scored, recording which dataset and file it came from. A rerun skips any file already recorded there and restores its saved contribution instead, so an interrupted scan resumes rather than starting over - a full `--all-events` scan is hours long, and analysis-facility pods get recycled mid-run. Resuming reproduces the uninterrupted totals exactly: restored files are folded in before any normalization, because a dataset's weight scaling depends on the sum of weights over all of its files.
 
 Pass `--no-resume` to rescore everything (still writing checkpoints), or delete the directory. Changing the score cuts or the veto model makes existing checkpoints meaningless, so a manifest of those inputs is verified on resume and a mismatch is refused rather than silently mixed.
 

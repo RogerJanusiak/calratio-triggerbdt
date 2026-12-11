@@ -21,10 +21,7 @@ samples:
     - user.rjanusia:user.rjanusia.crbdt.02.train.JZ2.20261105_175259_AOD.crbdt.02.train.JZ2.pool.root
     - user.rjanusia:user.rjanusia.crbdt.02.train.JZ3.20261105_175359_AOD.crbdt.02.train.JZ3.pool.root
 
-# Read the datasets listed here from their MWT2 root:// URLs instead of letting ServiceX
-# pick a replica (it can pick https-only sites it cannot open). Keys must match the DIDs
-# above exactly. Regenerate with Data/crbdt02_test/make_file_lists.py.
-file_lists_file: /Users/rogerjanusiak/Documents/Physics/Data/crbdt02_test/files.json
+file_lists_file: aod_files.json.gz
 
 luminosity_fb: 1.0
 
@@ -50,13 +47,8 @@ background_xsec:
     filter_efficiency: 0.01374964
     k_factor: 1.0
 
-# Per-dataset override of num_files, keyed by the exact DID above.
+num_files: 2
 num_files_overrides:
-  # JZ2-JZ3 average well under 10,000 events/file.
-  mc23_13p6TeV:mc23_13p6TeV.801167.Py8EG_A14NNPDF23LO_jj_JZ2.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077: 12   # 1,099/file avg -> need >=10
-  mc23_13p6TeV:mc23_13p6TeV.801168.Py8EG_A14NNPDF23LO_jj_JZ3.deriv.DAOD_LLP1.e8514_s4159_r15224_p7077: 4    # 6,808/file avg -> need >=2
-
-  # These three signal points average exactly 10,000/file.
-  mc23_13p6TeV:mc23_13p6TeV.537848.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS275_ct2399.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106: 2
-  mc23_13p6TeV:mc23_13p6TeV.537850.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1000_mS475_ct6039.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106: 2
-  mc23_13p6TeV:mc23_13p6TeV.571254.MGPy8EG_A14NNPDF23_NNPDF31ME_mH1500_mS700_ct7700.deriv.DAOD_LLP1.e8577_s4369_r17072_p7106: 2
+  user.rjanusia:user.rjanusia.crbdt.02.train.JZ1.20261105_175156_AOD.crbdt.02.train.JZ1.pool.root: 50
+  user.rjanusia:user.rjanusia.crbdt.02.train.JZ2.20261105_175259_AOD.crbdt.02.train.JZ2.pool.root: 24
+  user.rjanusia:user.rjanusia.crbdt.02.train.JZ3.20261105_175359_AOD.crbdt.02.train.JZ3.pool.root: 4

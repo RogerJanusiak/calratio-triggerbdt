@@ -10,7 +10,7 @@ DEFAULT_MODEL_PATH = (
     Path(__file__).resolve().parent.parent.parent
     / "calratioemulation/training/current_models/track_pileup_xgb.json"
 )
-DEFAULT_OUTPUT_DIR = Path("/Users/rogerjanusiak/Documents/Physics/Data/QCDTraining")
+DEFAULT_OUTPUT_DIR = Path("training_data")
 DEFAULT_CONFIG_FILE = Path(__file__).resolve().parent / "samples.yaml"
 DEFAULT_VETO_MODEL_PATH = Path("veto_bdt_xgb.json")
 
@@ -100,6 +100,7 @@ class FetchConfig:
     skip_existing: bool = True
 
     def __post_init__(self):
+        self.output_dir = Path(self.output_dir)
         self.input_format = normalize_input_format(self.input_format)
 
     @property
@@ -136,7 +137,11 @@ def _load_file_lists(raw: dict, config_path: Path) -> dict[str, list[str]]:
         file_path = Path(list_file)
         if not file_path.is_absolute():
             file_path = config_path.parent / file_path
-        file_lists.update(json.loads(file_path.read_text()))
+        import gzip
+
+        opener = gzip.open if file_path.suffix == ".gz" else open
+        with opener(file_path, "rt") as stream:
+            file_lists.update(json.load(stream))
     file_lists.update(raw.get("file_lists", {}) or {})
     return {str(did): [str(url) for url in urls] for did, urls in file_lists.items()}
 

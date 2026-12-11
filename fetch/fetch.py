@@ -97,6 +97,7 @@ def fetch(
     if num_files is not None:
         config.num_files = num_files
 
+    config.output_dir.mkdir(parents=True, exist_ok=True)
     validate_output_dir(config.output_dir)
 
     datasets = config.datasets()

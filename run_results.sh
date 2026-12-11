@@ -64,7 +64,7 @@ status)
     else
         echo "Not running."
     fi
-    echo "Checkpoints scored so far: $(find "$REPO/results_checkpoints" -type f 2>/dev/null | wc -l)"
+    echo "Checkpoints scored so far: $(find "$REPO/results_checkpoints_by_id" -type f 2>/dev/null | wc -l)"
     if [ -f "$LOG" ]; then
         echo
         echo "--- last progress lines ---"

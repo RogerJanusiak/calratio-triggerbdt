@@ -25,6 +25,7 @@ def results(
         help="YAML config listing the signal/background datasets (defaults to core/samples.yaml)",
     ),
     daod: bool = typer.Option(False, "--daod", help="Use DAOD offline containers."),
+    training_dir: Optional[Path] = typer.Option(None, "--training-dir", help="Fetch outputs used to train this model."),
     veto_model: Path = typer.Option(
         DEFAULT_VETO_MODEL_PATH, "--model", "-m",
         help="Trained veto BDT to score (defaults to rjbdt train's own default --output path). "
@@ -36,7 +37,7 @@ def results(
     ),
     all_events: bool = typer.Option(
         False, "--all-events",
-        help="Read all files and score selected events from row 10,000 onward.",
+        help="Score every selected event outside the training event list.",
     ),
     report_path: Path = typer.Option(
         Path("results_report.html"), "--report-path", "-r",
@@ -51,7 +52,7 @@ def results(
         help="Parallel worker processes for scoring files (defaults to one per CPU core)",
     ),
     checkpoint_dir: Path = typer.Option(
-        Path("results_checkpoints"), "--checkpoint-dir",
+        Path("results_checkpoints_by_id"), "--checkpoint-dir",
         help="Directory for per-file scoring checkpoints.",
     ),
     resume: bool = typer.Option(
@@ -89,12 +90,14 @@ def results(
 
     config = load_config(config_file)
     select_input_format(config, daod)
+    if training_dir is not None:
+        config.output_dir = training_dir
     if all_events:
         config = replace(config, num_files=None, num_files_overrides={})
     else:
         config = replace(
             config,
-            num_files=config.num_files * num_files_multiplier,
+            num_files=None if config.num_files is None else config.num_files * num_files_multiplier,
             num_files_overrides={d: n * num_files_multiplier for d, n in config.num_files_overrides.items()},
         )
 
@@ -114,10 +117,15 @@ def results(
         on_dataset=lambda name: print(f"Scored {name}", flush=True),
     )
 
-    from results.report import build_report_figures, build_summary_rows, render_report
+    from results.report import build_report_figures, build_summary_rows, dataset_table, render_report
 
     figures = build_report_figures(scan, SCORE_CUTS)
-    render_report(build_summary_rows(scan), figures, report_path)
+    rows = build_summary_rows(scan)
+    table = dataset_table(scan)
+    print("\t".join(table[0]))
+    for record in table[1]:
+        print("\t".join(record))
+    render_report(rows, figures, report_path, table)
     print(f"Report written to {report_path.resolve()}")
 
 

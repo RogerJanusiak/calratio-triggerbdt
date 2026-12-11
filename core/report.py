@@ -232,7 +232,7 @@ _REPORT_EXTRA_STYLE = """
 """
 
 
-def write_report(report_path: Path, command: str, title: str, summary_rows, figures, log_text=None):
+def write_report(report_path: Path, command: str, title: str, summary_rows, figures, log_text=None, extra_section=""):
     plots_title = "Diagnostic plots" if log_text is not None else "Plots"
     log_section = ""
     if log_text is not None:
@@ -270,6 +270,7 @@ def write_report(report_path: Path, command: str, title: str, summary_rows, figu
 {rows_html}
       </table>
     </section>
+{extra_section}
     <div class="card">
       <h2>{plots_title}</h2>
       <div class="plots">

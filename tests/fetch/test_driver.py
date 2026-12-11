@@ -66,8 +66,8 @@ def test_write_fetch_metadata_writes_expected_json(tmp_path):
 
 
 def test_run_fetch_aggregates_across_chunks_and_writes_output(monkeypatch, tmp_path):
-    raw_chunk_1 = ak.Array([{}, {}, {}])  # length 3
-    raw_chunk_2 = ak.Array([{}, {}])  # length 2
+    raw_chunk_1 = ak.Array({"runNumber": [1]*3, "eventNumber": [1, 2, 3]})  # length 3
+    raw_chunk_2 = ak.Array({"runNumber": [1]*2, "eventNumber": [4, 5]})  # length 2
 
     def fake_iter_chunks(files, config, dataset):
         yield raw_chunk_1
@@ -104,6 +104,7 @@ def test_run_fetch_aggregates_across_chunks_and_writes_output(monkeypatch, tmp_p
     assert len(written) == 5
 
     meta = json.loads((tmp_path / "ds_n_events.json").read_text())
+    assert meta["reserved_events"] == [[1, i] for i in range(1, 6)]
     assert meta["n_events"] == 5  # 3 + 2 raw chunk lengths
     assert meta["n_jets"] == 5
     assert meta["sum_weight_total"] == 300.0

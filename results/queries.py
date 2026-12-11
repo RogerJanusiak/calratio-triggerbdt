@@ -1,4 +1,4 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import awkward as ak
 import numpy as np
@@ -14,11 +14,7 @@ from func_adl_servicex_xaodr25.xAOD.vertex_v1 import Vertex_v1
 
 from core.trigger import tdt_jet_passed
 from core.config import MISSING_JET_WIDTH, FetchConfig, parse_dataset
-from core.processing import file_num_entries, iter_chunks
 from core.query import deliver_all, servicex_dataset
-
-TEST_EVENT_START = 10_000
-TEST_EVENT_STOP = 20_000
 
 MIN_JET_PT_GEV = 30.0
 TRACK_JET_DR_CUT = 0.41
@@ -91,6 +87,8 @@ def get_full_query(config: FetchConfig, is_signal: bool = False):
     if is_signal:
         return query_preselection.Select(
             lambda e: {
+                "runNumber": e.event_info.runNumber(),
+                "eventNumber": e.event_info.eventNumber(),
                 "mcEventWeight": e.event_info.mcEventWeight(0),
                 "mu": e.event_info.averageInteractionsPerCrossing(),
 
@@ -131,6 +129,8 @@ def get_full_query(config: FetchConfig, is_signal: bool = False):
 
     return query_preselection.Select(
         lambda e: {
+            "runNumber": e.event_info.runNumber(),
+            "eventNumber": e.event_info.eventNumber(),
             "mcEventWeight": e.event_info.mcEventWeight(0),
             "mu": e.event_info.averageInteractionsPerCrossing(),
 
@@ -227,114 +227,18 @@ def background_preselection_efficiencies(config: FetchConfig, datasets: list[str
     return efficiencies
 
 
-def held_out_read_config(config: FetchConfig, all_events: bool) -> FetchConfig:
-    return replace(config, max_events=None if all_events else TEST_EVENT_STOP)
-
-
-def iter_windowed_chunks(files, read_config: FetchConfig, dataset: str, all_events: bool):
-    event_offset = 0
-    for file_number, chunk in enumerate(iter_chunks(files, read_config, dataset), 1):
-        event_idx = event_offset + np.arange(len(chunk))
-        if all_events:
-            keep = event_idx >= TEST_EVENT_START
-        else:
-            keep = (event_idx >= TEST_EVENT_START) & (event_idx < TEST_EVENT_STOP)
-        event_offset += len(chunk)
-        if np.any(keep):
-            yield file_number, chunk[keep]
-
-
-def iter_windowed_files(files, all_events: bool):
-    """Yield (file number, path, event offset, file count) for the test window."""
-    kept: list[tuple] = []
-    offset = 0
-    boundary_crossed = False
-
-    for file in files:
-        if boundary_crossed:
-            kept.append((file, TEST_EVENT_START))
-            continue
-
-        file_start = offset
-        file_stop = offset + file_num_entries(file)
-        offset = file_stop
-
-        if file_stop <= TEST_EVENT_START:
-            continue
-
-        if not all_events and file_start >= TEST_EVENT_STOP:
-            break
-
-        kept.append((file, file_start))
-
-        if all_events:
-            boundary_crossed = True
-        elif file_stop >= TEST_EVENT_STOP:
-            break
-
-    total_files = len(kept)
-    for file_number, (file, file_start) in enumerate(kept, 1):
-        yield file_number, file, file_start, total_files
-
-
-EVENTS_PER_BATCH = 5_000
-
-
-def _window_mask(rows, event_offset: int, all_events: bool):
-    last_idx = event_offset + len(rows) - 1
-    if event_offset >= TEST_EVENT_START and (all_events or last_idx < TEST_EVENT_STOP):
-        return None
-    event_idx = event_offset + np.arange(len(rows))
-    if all_events:
-        return event_idx >= TEST_EVENT_START
-    return (event_idx >= TEST_EVENT_START) & (event_idx < TEST_EVENT_STOP)
-
-
-def iter_windowed_batches(file, event_offset: int, all_events: bool, events_per_batch=EVENTS_PER_BATCH):
-    with uproot.open(file) as handle:  # type: ignore
-        tree = handle["atlas_xaod_tree"]
-        batches = ([tree.arrays()] if events_per_batch is None
-                   else tree.iterate(step_size=events_per_batch))
-        seen = 0
-        for rows in batches:
-            keep = _window_mask(rows, event_offset + seen, all_events)
-            seen += len(rows)
-            if keep is None:
-                if len(rows):
-                    yield rows
-            elif np.any(keep):
-                yield rows[keep]
-
-
-def read_windowed_file(file, event_offset: int, all_events: bool):
-    batches = list(iter_windowed_batches(file, event_offset, all_events, events_per_batch=None))
-    return ak.concatenate(batches) if batches else None
-
-
-def read_dataset_rows(files, read_config: FetchConfig, dataset: str, all_events: bool):
-    chunks = [rows for _file_number, rows in iter_windowed_chunks(files, read_config, dataset, all_events)]
-    return ak.concatenate(chunks) if chunks else None
-
-
 def iter_data(config: FetchConfig, all_events: bool = False, on_dataset=None):
     results = deliver_all(build_samples(config), config)
-    read_config = held_out_read_config(config, all_events)
+    from results.split import heldout_files, selected_batches
 
     for i, (dataset, is_signal) in enumerate(config.datasets(), 1):
         info = parse_dataset(dataset, is_signal)
         name = dataset_name(i, info.tag)
         if on_dataset is not None:
             on_dataset(name)
-        try:
-            rows = read_dataset_rows(results[name], read_config, dataset, all_events)
-        except Exception as exc:
-            print(f"skipping {name}: {exc}")
-            continue
-
-        if rows is None:
-            print(f"skipping {name}: no events{'' if all_events else ' in the test window'}")
-            continue
-
-        rows = ak.with_field(rows, info.dsid, "dsid")
-        rows = ak.with_field(rows, info.tag, "tag")
-        yield is_signal, rows
+        batches = [rows for file, entries in heldout_files(results[name], config.output_dir, dataset, all_events)
+                   for rows in selected_batches(file, entries)]
+        if batches:
+            rows = ak.concatenate(batches)
+            rows = ak.with_field(rows, info.dsid, "dsid")
+            yield is_signal, ak.with_field(rows, info.tag, "tag")

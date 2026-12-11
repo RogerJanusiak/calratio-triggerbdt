@@ -79,6 +79,7 @@ def write(checkpoint_dir: Path, dataset_name: str, dataset: str, file, result: O
         trigger = result["trigger_counter"]
         veto = result["veto_counter"]
         payload.update({
+            "event_count": result.get("event_count", 0),
             "is_signal": result["is_signal"],
             "raw_sum_of_weights": result["raw_sum_of_weights"],
             "trigger_total_weight": trigger.total_weight,
@@ -118,6 +119,7 @@ def read(path: Path) -> Optional[dict]:
         veto.fired_weight = data["veto_fired_weight"]
 
         result = {
+            "event_count": int(data["event_count"]) if "event_count" in data else 0,
             "is_signal": bool(data["is_signal"]),
             "raw_sum_of_weights": float(data["raw_sum_of_weights"]),
             "trigger_counter": trigger,

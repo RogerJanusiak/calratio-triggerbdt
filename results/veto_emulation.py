@@ -35,7 +35,11 @@ def score(sample):
     tracks = build_tracks(sample, track_scores)
     nearby_tracks, nearby_dR = match_tracks_to_jets(jets, tracks, track_jet_delta_r)
     columns = {
-        **{f"jet_{key}": jets[key] for key in ("pt", "eta", "timing", "width", "emf")},
+        "jet_pt": jets.pt,
+        "jet_eta": jets.eta,
+        "jet_timing": jets.timing,
+        "jet_width": jets.width,
+        "jet_emf": jets.emf,
         **track_features(nearby_tracks.score, nearby_dR),
     }
     features = pd.DataFrame({name: ak.to_numpy(ak.flatten(columns[name])) for name in FEATURES})
