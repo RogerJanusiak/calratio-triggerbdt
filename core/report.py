@@ -214,6 +214,18 @@ HTML_STYLE = """
 """
 
 
+SAMPLE_PICKER_SCRIPT = """
+  const select = document.getElementById("sample-select");
+  function show(key) {
+    document.querySelectorAll(".panel").forEach(function (panel) {
+      panel.classList.toggle("active", panel.id === "panel-" + key);
+    });
+  }
+  select.addEventListener("change", function () { show(select.value); });
+  show(select.value);
+"""
+
+
 _REPORT_EXTRA_STYLE = """
   pre.log {
     background: var(--surface-alt);
@@ -247,6 +259,13 @@ def write_report(report_path: Path, command: str, title: str, summary_rows, figu
         for name, fig in figures.items()
     )
 
+    plots_section = f"""    <div class="card">
+      <h2>{plots_title}</h2>
+      <div class="plots">
+{plots_html}
+      </div>
+    </div>""" if figures else ""
+
     document = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -271,12 +290,7 @@ def write_report(report_path: Path, command: str, title: str, summary_rows, figu
       </table>
     </section>
 {extra_section}
-    <div class="card">
-      <h2>{plots_title}</h2>
-      <div class="plots">
-{plots_html}
-      </div>
-    </div>
+{plots_section}
 {log_section}
   </div>
 </main>

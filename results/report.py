@@ -1,25 +1,20 @@
 import html
 from pathlib import Path
 
-import numpy as np
 from matplotlib.figure import Figure
 
-from core.report import build_prebinned_background_pt_figure, write_report
+from core.report import SAMPLE_PICKER_SCRIPT, figure_to_data_uri, write_report
 from results.utils import colors
 from core.config import parse_dataset
 
 
-def build_roc_figure(scan: dict, score_cuts: np.ndarray) -> Figure:
+def build_roc_figure(signal, background, current_signal, current_background, preselection) -> Figure:
     import matplotlib.pyplot as plt
 
-    signal_efficiency, signal_efficiency_error = scan["veto_signal"].efficiency()
-    background_acceptance, background_acceptance_error = scan["veto_background"].efficiency()
-    current_trigger_signal_efficiency, current_trigger_signal_efficiency_error = scan[
-        "current_trigger_signal"
-    ].efficiency()
-    current_trigger_background_acceptance, current_trigger_background_acceptance_error = scan[
-        "current_trigger_background"
-    ].efficiency()
+    signal_efficiency, signal_efficiency_error = signal.efficiency()
+    background_acceptance, background_acceptance_error = background.efficiency()
+    current_trigger_signal_efficiency, current_trigger_signal_efficiency_error = current_signal.efficiency()
+    current_trigger_background_acceptance, current_trigger_background_acceptance_error = current_background.efficiency()
 
     fig, ax = plt.subplots(figsize=(8, 6))
 
@@ -49,38 +44,14 @@ def build_roc_figure(scan: dict, score_cuts: np.ndarray) -> Figure:
         label="Current trigger (GEV+CalRatio+track veto)",
     )
 
-    plt.xlim(0, 0.001000)
-    ax.set_xlabel("Background acceptance after preselection" if scan.get("preselection_trigger") else "Background acceptance")
+    ax.set_xlim(left=0)
+    ax.set_xlabel("Background acceptance after preselection" if preselection else "Background acceptance")
     ax.set_ylabel("Fiducial signal event efficiency")
     ax.set_title("Veto BDT ROC (held-out data)")
     ax.grid(alpha=0.3)
     ax.legend()
     fig.tight_layout()
     return fig
-
-
-def build_report_figures(scan: dict, score_cuts: np.ndarray) -> dict[str, Figure]:
-    figures = {"ROC (event-level, held-out test data)": build_roc_figure(scan, score_cuts)}
-    import matplotlib.pyplot as plt
-
-    for is_signal, quantity in [(True, "Fiducial signal efficiency"), (False, "Background acceptance")]:
-        curves = [(dataset, counter) for dataset, (signal, _, counter) in scan["per_dataset"].items()
-                  if signal == is_signal and counter.total_weight > 0]
-        if curves:
-            fig, ax = plt.subplots(figsize=(9, 5))
-            for dataset, counter in curves:
-                ax.step(score_cuts, counter.efficiency()[0], where="post",
-                        label=parse_dataset(dataset, is_signal).tag)
-            ax.set(xlabel="Minimum veto BDT score", ylabel=quantity, xlim=(0, 1), ylim=(0, 1.02))
-            ax.legend(fontsize=8, bbox_to_anchor=(1.02, 1), loc="upper left")
-            fig.tight_layout()
-            figures[f"{quantity} by dataset"] = fig
-    background_jet_pt = scan["background_jet_pt"]
-    if any(np.any(sum_w_sq > 0) for _, _, sum_w_sq in background_jet_pt.values()):
-        figures["weighted background leading truth jet_pt by dataset"] = build_prebinned_background_pt_figure(
-            background_jet_pt, x_log=True, y_log=True, xlabel="leading truth jet_pt [GeV]"
-        )
-    return figures
 
 
 def build_summary_rows(scan: dict) -> list[tuple[str, str]]:
@@ -107,8 +78,6 @@ def build_summary_rows(scan: dict) -> list[tuple[str, str]]:
             ("Background preselection", f'{scan["preselection_trigger"]}, matched jet pT ≥ 30 GeV'),
             ("Background acceptance including preselection (scored datasets)", f"{100 * full_acceptance:.5g}%"),
         ])
-        rows.extend((f"Preselection efficiency for {did}", f"{efficiency:.9g}")
-                    for did, efficiency in scan["preselection_efficiencies"].items())
     window = "All eligible events" if scan["all_events"] else "Up to 10,000 eligible events per dataset"
     rows.append(("Held-out sample", window + ", excluding fetch-reserved training IDs by dataset, run and event."))
     fid = scan["fiducial"]
@@ -123,42 +92,45 @@ def build_summary_rows(scan: dict) -> list[tuple[str, str]]:
     return rows
 
 
-def dataset_table(scan):
-    index = scan["display_cut_index"]
-    cut = scan["score_cuts"][index]
-    headers = ("Dataset", "Measure", "Events", "Current trigger", f"BDT ≥ {cut:g}", "Files", "Status")
-    records = []
-    for dataset, status in scan["dataset_status"].items():
-        signal = dataset in scan["signal_datasets"]
-        n = scan["event_counts"].get(dataset, 0)
-        base_value = bdt_value = "—"
-        if dataset in scan["per_dataset"]:
-            _, base, bdt = scan["per_dataset"][dataset]
-            if base.total_weight > 0:
-                base_value = f"{base.efficiency()[0][0]:.4%}"
-                bdt_value = f"{bdt.efficiency()[0][index]:.4%}"
+def render_report(scan, report_path: Path):
+    options = []
+    panels = []
+
+    def add_panel(label, description, signal, background, current_signal, current_background):
+        key = len(options)
+        options.append(f'<option value="{key}">{html.escape(label)}</option>')
+        image = ""
+        if signal is not None and background is not None:
+            if signal.total_weight > 0 and background.total_weight > 0:
+                fig = build_roc_figure(signal, background, current_signal, current_background,
+                                       scan["preselection_trigger"])
+                image = f'<figure><img src="{figure_to_data_uri(fig)}" alt="ROC for {html.escape(label)}"></figure>'
             else:
-                status = "No positive fiducial weight" if signal else "No positive background weight"
-        delivered, requested = scan["file_coverage"][dataset]
-        coverage = f"{delivered}/{requested}" if requested is not None else str(delivered)
-        records.append((dataset, "Signal efficiency" if signal else "Background acceptance",
-                        f"{n:,}", base_value, bdt_value, coverage, status))
-    return headers, records
+                description += " The ROC requires positive signal and background totals."
+        active = " active" if key == 0 else ""
+        panels.append(f'<div class="panel{active}" id="panel-{key}"><p>{html.escape(description)}</p>{image}</div>')
 
+    signal, background = scan["veto_signal"], scan["veto_background"]
+    current_signal, current_background = scan["current_trigger_signal"], scan["current_trigger_background"]
+    add_panel("All datasets", "All contributing signal and background datasets.",
+              signal, background, current_signal, current_background)
+    for did, status in scan["dataset_status"].items():
+        is_signal = did in scan["signal_datasets"]
+        kind = "signal" if is_signal else "background"
+        tag = parse_dataset(did, is_signal).tag
+        label = f"{tag if tag != 'unknown' else did} ({kind})"
+        if did not in scan["per_dataset"]:
+            add_panel(label, f"{did} — {status}.", None, None, None, None)
+            continue
+        _, current, veto = scan["per_dataset"][did]
+        if is_signal:
+            add_panel(label, f"{did} against the combined background.",
+                      veto, background, current, current_background)
+        else:
+            add_panel(label, f"Combined signal against {did}.",
+                      signal, veto, current_signal, current)
 
-def render_report(summary_rows, figures, report_path: Path, table=None):
-    section = ""
-    if table is not None:
-        headers, records = table
-        headings = "".join(f'<th scope="col">{html.escape(h)}</th>' for h in headers)
-        rows = []
-        for did, *values in records:
-            tag = parse_dataset(did, values[0] == "Signal efficiency").tag
-            name = (f'<details><summary>{html.escape(tag)}</summary>'
-                    f'<span style="overflow-wrap:anywhere">{html.escape(did)}</span></details>')
-            cells = "".join(f"<td>{html.escape(value)}</td>" for value in values)
-            rows.append(f"<tr><td>{name}</td>{cells}</tr>")
-        body = "".join(rows)
-        section = (f'<section class="card"><h2>Per-dataset results</h2><table>'
-                   f'<thead><tr>{headings}</tr></thead><tbody>{body}</tbody></table></section>')
-    write_report(report_path, "results", "Veto BDT results report", summary_rows, figures, extra_section=section)
+    section = (f'<section class="card"><h2>Event-level ROC</h2>'
+               f'<label for="sample-select">Dataset </label><select id="sample-select">{"".join(options)}</select>'
+               f'{"".join(panels)}</section><script>{SAMPLE_PICKER_SCRIPT}</script>')
+    write_report(report_path, "results", "Veto BDT results report", build_summary_rows(scan), {}, extra_section=section)

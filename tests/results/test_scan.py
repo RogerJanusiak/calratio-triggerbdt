@@ -323,23 +323,37 @@ def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
         assert scan[key].fired_weight[0] / scan["inclusive_background_yield"] == pytest.approx(11 / 101000)
 
 
-def test_dataset_report_lists_unscored_samples_and_uses_per_dataset_denominators():
-    from results.report import dataset_table
+def test_roc_selector_pairs_each_dataset_with_the_opposite_aggregate(tmp_path):
+    from results import report
 
-    base = WeightedCounter()
-    veto = WeightedCounter(2)
-    w = np.array([3., 1.])
-    base.add(w, [np.array([False, True])])
-    veto.add(w, [np.array([True, True]), np.array([True, False])])
-    scan = {"score_cuts": [0.5, 0.75], "display_cut_index": 1, "signal_datasets": [],
-            "per_dataset": {"mc.801166.JZ1": (False, base, veto)},
-            "event_counts": {"mc.801166.JZ1": 2},
-            "dataset_status": {"mc.801166.JZ1": "Scored", "mc.801167.JZ2": "No held-out events"},
-            "file_coverage": {"mc.801166.JZ1": (3, 3), "mc.801167.JZ2": (1, 2)}}
-    headers, rows = dataset_table(scan)
-    assert "BDT ≥ 0.75" in headers
-    assert rows[0] == ("mc.801166.JZ1", "Background acceptance", "2", "25.0000%", "75.0000%", "3/3", "Scored")
-    assert rows[1][-4:] == ("—", "—", "1/2", "No held-out events")
+    signal, background, one_signal, one_background = [WeightedCounter(2) for _ in range(4)]
+    current_signal, current_background, base_s, base_b = [WeightedCounter(1) for _ in range(4)]
+    for counter in (signal, background, one_signal, one_background, current_signal, current_background, base_s, base_b):
+        counter.total_weight = counter.total_weight_sq = 4
+        counter.fired_weight[:] = 1
+
+    sig, bg, missing = "mc.mH125_mS55_ct1", "mc.801166.JZ1", "mc.801167.JZ2"
+    scan = dict(veto_signal=signal, veto_background=background,
+                current_trigger_signal=current_signal, current_trigger_background=current_background,
+                signal_datasets=[sig], dataset_status={sig: "Scored", bg: "Scored", missing: "No held-out events"},
+                per_dataset={sig: (True, base_s, one_signal), bg: (False, base_b, one_background)},
+                preselection_trigger=None, all_events=True,
+                fiducial=dict(lxy_min=0, lxy_max=1, pt_min=0, abs_eta_max=1, matched_jet_delta_r=0.4))
+    path = tmp_path / "results.html"
+    with patch.object(report, "build_roc_figure", wraps=report.build_roc_figure) as plot:
+        report.render_report(scan, path)
+
+    assert [call.args[:4] for call in plot.call_args_list] == [
+        (signal, background, current_signal, current_background),
+        (one_signal, background, base_s, current_background),
+        (signal, one_background, current_signal, base_b),
+    ]
+    document = path.read_text()
+    assert document.count("<option ") == 4
+    assert document.count("data:image/png;base64,") == 3
+    assert 'class="panel active" id="panel-0"' in document
+    assert "No held-out events" in document
+    assert "Per-dataset results" not in document
 
 
 def test_veto_score_uses_vector_pt_and_eta_properties():

@@ -14,7 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402 - backend must be set before this import
 from matplotlib.figure import Figure  # noqa: E402
 
-from core.report import HTML_STYLE, build_background_pt_figure, figure_to_data_uri  # noqa: E402
+from core.report import SAMPLE_PICKER_SCRIPT, HTML_STYLE, build_background_pt_figure, figure_to_data_uri  # noqa: E402
 from core.weighting import (  # noqa: E402
     cross_section_weight,
     per_dsid_normalized_weight,
@@ -360,18 +360,6 @@ def _panel_html(
     )
 
 
-HTML_SCRIPT = """
-  const select = document.getElementById("sample-select");
-  function show(key) {
-    document.querySelectorAll(".panel").forEach(function (panel) {
-      panel.classList.toggle("active", panel.id === "panel-" + key);
-    });
-  }
-  select.addEventListener("change", function () { show(select.value); });
-  show(select.value);
-"""
-
-
 def render_html_report(
     aggregate_summary: DatasetSummary,
     aggregate_rows: ak.Array,
@@ -470,7 +458,7 @@ def render_html_report(
 {chr(10).join(panels)}
   </div>
 </main>
-<script>{HTML_SCRIPT}</script>
+<script>{SAMPLE_PICKER_SCRIPT}</script>
 </body>
 </html>
 """

@@ -32,9 +32,8 @@ PAGES: list[ReportPage] = [
         key="results",
         title="Results report",
         description=(
-            "Scores the trained veto BDT and the current CalRatio trigger on held-out data: the "
-            "event-level ROC comparing signal efficiency vs background acceptance, and the weighted "
-            "leading truth jet_pt spectrum by JZ slice used to sanity-check the cross-section weighting."
+            "Compares the veto BDT and current trigger on held-out events. Select all datasets "
+            "or a single signal or background dataset to view its event-level ROC."
         ),
     ),
 ]

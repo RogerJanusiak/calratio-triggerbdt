@@ -118,15 +118,9 @@ def results(
         on_dataset=lambda name: print(f"Scored {name}", flush=True),
     )
 
-    from results.report import build_report_figures, build_summary_rows, dataset_table, render_report
+    from results.report import render_report
 
-    figures = build_report_figures(scan, SCORE_CUTS)
-    rows = build_summary_rows(scan)
-    table = dataset_table(scan)
-    print("\t".join(table[0]))
-    for record in table[1]:
-        print("\t".join(record))
-    render_report(rows, figures, report_path, table)
+    render_report(scan, report_path)
     print(f"Report written to {report_path.resolve()}")
 
 
