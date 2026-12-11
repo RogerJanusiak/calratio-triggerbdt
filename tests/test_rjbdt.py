@@ -41,3 +41,10 @@ def test_pages_command_is_registered_and_reaches_combine_reports(tmp_path):
 
     assert result.exit_code == 0, result.output
     mock_combine.assert_called_once()
+
+
+def test_scoring_command_is_named_test():
+    help_result = runner.invoke(app, ["test", "--help"])
+    assert help_result.exit_code == 0, help_result.output
+    assert "Score the veto BDT" in help_result.output
+    assert runner.invoke(app, ["results", "--help"]).exit_code == 2

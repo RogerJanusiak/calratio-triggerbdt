@@ -27,7 +27,7 @@ Reads a YAML config listing signal/background datasets, submits them to ServiceX
 rjbdt fetch -v
 ```
 
-`rjbdt fetch` and `rjbdt results` default to AOD and read the HLT jets, HLT tracks, and `TruthParticles`. Pass `--daod` to select the offline DAOD collections, including when the config specifies DAOD.
+`rjbdt fetch` and `rjbdt test` default to AOD and read the HLT jets, HLT tracks, and `TruthParticles`. Pass `--daod` to select the offline DAOD collections, including when the config specifies DAOD.
 
 For AODs the query is also restricted to the `HLT_j0_L1jJ160` trigger (`trigger:` in the YAML; null disables it): only events that fired it, and only jets matching an HLT jet from it (dR < 0.01), are kept. DAODs carry no HLT navigation, so this is skipped for them. HLT jets also have no `Width` attribute, so on AOD `jet_width` is NaN.
 
@@ -59,13 +59,13 @@ rjbdt train -o veto_bdt_xgb.json
 
 Defaults to the fetch default output directory; pass a path to target a different one. Every run also writes `pages/train_report.html` by default - a self-contained report with the training log and the standard diagnostic plots (eval-metric curve, overtraining check, ROC, feature importance); pass `--no-report` to skip it, or `--report-path` for a different location.
 
-## `rjbdt results` - score the veto BDT on held-out data
+## `rjbdt test` - score the veto BDT on held-out data
 
 Results excludes training events by dataset DID, run number and event number. Point `--training-dir` to the fetch output used for the model (default `training_data/` or the configured `output_dir`). New fetch metadata records every reserved event. Older fetches exclude all IDs represented in the training parquet and verify its row count against the metadata. By default, results scores every eligible event in every available file. Use `--limited-events` to take up to 10,000 eligible events per dataset in sorted file order. The ROC dropdown opens on all datasets combined. Choose a signal dataset to compare it with the combined background, or a background dataset to compare it with the combined signal. Each ROC includes the corresponding current-trigger operating point.
 
 ```bash
-rjbdt results
-rjbdt results --limited-events
+rjbdt test
+rjbdt test --limited-events
 ```
 
 The default config ships with its AOD file lists. Fetch requests two files per signal dataset and 50, 24 and four files for JZ1, JZ2 and JZ3 respectively. The bounded results run multiplies these limits by three, capped at the available inputs.
@@ -80,7 +80,7 @@ Each file's contribution is written to `--checkpoint-dir` (default `results_chec
 
 Pass `--no-resume` to rescore everything (still writing checkpoints), or delete the directory. Changing the score cuts or the veto model makes existing checkpoints meaningless, so a manifest of those inputs is verified on resume and a mismatch is refused rather than silently mixed.
 
-The results command shows progress while checking checkpoints and scoring files. Restored files count toward the total. Interactive runs show active datasets and worker counts, and redirected logs record each completed dataset.
+The test command shows progress while checking checkpoints and scoring files. Restored files count toward the total. Interactive runs show active datasets and worker counts, and redirected logs record each completed dataset.
 
 ## `rjbdt pages` - combine the reports into one file
 

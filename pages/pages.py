@@ -21,7 +21,7 @@ def pages(
     ),
     results_report: Path = typer.Option(
         Path("pages/results_report.html"), "--results-report",
-        help="rjbdt results' report - skipped if it doesn't exist",
+        help="Report produced by rjbdt test - skipped if it doesn't exist",
     ),
     output: Path = typer.Option(
         Path("pages/site/index.html"), "--output", "-o",

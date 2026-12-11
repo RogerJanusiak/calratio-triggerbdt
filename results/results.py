@@ -18,7 +18,7 @@ SCORE_CUTS = np.concatenate([
 ])
 
 
-@app.command()
+@app.command(name="test")
 def results(
     config_file: Path = typer.Option(
         DEFAULT_CONFIG_FILE, "--config", "-c", exists=True,

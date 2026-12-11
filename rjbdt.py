@@ -8,7 +8,7 @@ from train.train import train
 app = typer.Typer()
 app.add_typer(fetch_app, name="fetch")
 app.command()(train)
-app.command()(results)
+app.command(name="test")(results)
 app.command()(pages)
 
 if __name__ == "__main__":
