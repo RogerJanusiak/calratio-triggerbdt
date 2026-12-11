@@ -236,12 +236,12 @@ def test_build_fetch_plan_keeps_original_index_when_earlier_dataset_is_skipped(t
     assert plan[0].name == "0002_JZ2"
 
 
-def test_parse_dataset_defaults_dsid_when_no_six_digit_run_number():
+def test_parse_dataset_infers_dsid_from_jz_slice_when_run_number_is_absent():
     dataset = "mc23_13p6TeV:some_dataset_without_a_run_number_JZ4"
 
     dataset_info = parse_dataset(dataset, is_signal=False)
 
-    assert dataset_info.dsid == -1
+    assert dataset_info.dsid == 801169
     assert dataset_info.tag == "JZ4"
 
 

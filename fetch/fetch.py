@@ -1,124 +1,42 @@
-"""
-Fetch for CalRatio BDT training data.
-
-Reads a config listing signal and background datasets plus the selection,
-submits datasets to ServiceX, and writes a parquet per dataset into
-``output_dir``. Every run also writes a self-contained HTML fetch report
-(see fetch/check.py's ``write_check_report``) once fetching is done -
-``--no-report`` skips it, ``--report-path`` changes where it goes.
-
-Usage:
-    rjbdt fetch -v
-    rjbdt fetch --config samples.yaml --max-events 2000 --num-files 1 -vv
-    rjbdt fetch --no-report
-
-If no config file is given, defaults to core/samples.yaml.
-"""
-
-import logging
 from pathlib import Path
 from typing import Optional
 
 import typer
-from rich.console import Console
-from rich.logging import RichHandler
-from rich.panel import Panel
-from rich.progress import (
-    BarColumn,
-    MofNCompleteColumn,
-    Progress,
-    SpinnerColumn,
-    TextColumn,
-    TimeElapsedColumn,
-)
-
+from core.cli import select_input_format, set_logging
 from core.config import DEFAULT_CONFIG_FILE
 
+from .clear import clear
+
 app = typer.Typer()
-console = Console()
-
-STEP_STYLE = "bold cyan"
-
+app.command()(clear)
 
 def run_plan(plan, n_total: int, config, model) -> tuple[int, int, int]:
-    """Submit every planned dataset to ServiceX in one batch, then run the
-    fetch pipeline over each. Returns (n_ok, n_fail, total_jets)."""
     from .driver import run_fetch
     from .query import build_sample, deliver_all
 
     n_ok = n_fail = 0
     total_jets = 0
 
-    console.rule("[4/6] Fetch datasets (ServiceX)", style=STEP_STYLE)
     if not plan:
-        console.print("[green]✓[/green] Nothing to fetch")
-        console.rule("[5/6] Process & write", style=STEP_STYLE)
-        console.print("[green]✓[/green] Nothing to process")
-        return n_ok, n_fail, total_jets
+        return 0, 0, 0
 
     samples = [build_sample(item.name, item.dataset, item.is_signal, config) for item in plan]
-
-    console.print(f"Submitting {len(samples)} datasets to ServiceX...")
-    results = deliver_all(samples, config)  # renders its own Transform/Download progress bars
-    console.print(f"[green]✓[/green] Fetched {len(samples)} datasets")
-
-    console.rule("[5/6] Process & write", style=STEP_STYLE)
-
-    progress = Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        MofNCompleteColumn(),
-        TimeElapsedColumn(),
-        console=console,
-    )
-    with progress:
-        task = progress.add_task("Processing", total=len(plan))
-        for item in plan:
-            kind = "signal" if item.is_signal else "bkg"
-            progress.update(task, description=f"{item.info.tag} ({kind})")
-
-            try:
-                n = run_fetch(
-                    item.dataset,
-                    results[item.name],
-                    item.info,
-                    config,
-                    str(item.output),
-                    model=model,
-                )
-                total_jets += n
-                if n == 0:
-                    progress.console.print(
-                        f"  [yellow]⚠[/yellow] {item.info.tag}: no jets survived the selection"
-                    )
-                n_ok += 1
-            except Exception as exc:  # noqa: BLE001 - one bad dataset shouldn't kill the run
-                progress.console.print(f"  [bold red]✗[/bold red] {item.info.tag}: {exc}")
-                n_fail += 1
-
-            progress.advance(task)
-
+    results = deliver_all(samples, config)
+    for item in plan:
+        try:
+            count = run_fetch(item.dataset, results[item.name], item.info, config, str(item.output), model=model)
+            total_jets += count
+            n_ok += 1
+            print(f"{item.info.tag}: {count:,} jets")
+        except Exception as exc:
+            print(f"{item.info.tag}: {exc}")
+            n_fail += 1
     return n_ok, n_fail, total_jets
 
 
-def set_logging(verbosity: int) -> None:
-    level = (
-        logging.WARNING
-        if verbosity == 0
-        else logging.INFO if verbosity == 1 else logging.DEBUG
-    )
-    logging.basicConfig(
-        level=level,
-        format="%(message)s",
-        datefmt="[%X]",
-        handlers=[RichHandler(console=console, show_path=False)],
-        force=True,
-    )
-
-
-@app.command()
+@app.callback(invoke_without_command=True)
 def fetch(
+    ctx: typer.Context,
     config_file: Path = typer.Option(
         DEFAULT_CONFIG_FILE,
         "--config",
@@ -158,17 +76,9 @@ def fetch(
     ),
 ):
     """Fetch BDT training parquet for every dataset in the YAML config."""
+    if ctx.invoked_subcommand:
+        return
     set_logging(verbosity)
-
-    console.print()
-    console.print("Welcome to CalRatio BDT Fetch!", style="bold cyan", justify="center")
-    console.print(
-        "Fetches signal/background datasets from a YAML config, scores tracks "
-        "with the track-pileup model, and writes a parquet per dataset.",
-        style="dim",
-        justify="center",
-    )
-    console.print()
 
     from core.config import (
         build_fetch_plan,
@@ -177,16 +87,11 @@ def fetch(
     )
     from .query import load_track_model
 
-    console.rule("[1/6] Load configuration", style=STEP_STYLE)
-
     config = load_config(config_file)
 
     if output_dir is not None:
         config.output_dir = output_dir
-    if config.input_format == "daod" and not daod:
-        raise typer.BadParameter("This config selects DAOD. Pass --daod to use it.")
-    if daod:
-        config.input_format = "daod"
+    select_input_format(config, daod)
     if max_events is not None:
         config.max_events = max_events
     if num_files is not None:
@@ -203,60 +108,20 @@ def fetch(
     if not config.track_model.exists():
         raise FileNotFoundError(f"Track-pileup model not found: {config.track_model}")
 
-    n_sig = sum(1 for _, s in datasets if s)
-    n_bkg = len(datasets) - n_sig
-    summary = (
-        f"[bold]{len(datasets)}[/bold] datasets "
-        f"([cyan]{n_sig} signal[/cyan] / [magenta]{n_bkg} background[/magenta])\n"
-        f"Input format: {config.input_format.upper()} (jets: {config.containers.jets})\n"
-        f"Output dir:   {config.output_dir}\n"
-        f"Track model:  {config.track_model.name}\n"
-        f"Limits:       num_files={config.num_files}, max_events={config.max_events}"
-    )
-    console.print(Panel(summary, title="Run configuration", border_style="cyan", expand=False))
-
-    console.rule("[2/6] Load track-pileup model", style=STEP_STYLE)
-    with console.status("Loading model...", spinner="dots"):
-        model = load_track_model(config.track_model)
-    console.print("[green]✓[/green] Model loaded")
-
-    console.rule("[3/6] Plan datasets", style=STEP_STYLE)
+    print(f"Fetching {config.input_format.upper()} jets from {config.containers.jets}")
+    model = load_track_model(config.track_model)
     plan, n_skip = build_fetch_plan(datasets, config)
-    console.print(f"[green]✓[/green] {len(plan)} to fetch, {n_skip} already fetched (skipped)")
+    print(f"{len(plan)} to fetch, {n_skip} already fetched (skipped)")
 
     n_ok, n_fail, total_jets = run_plan(plan, len(datasets), config, model)
 
-    report_line = ""
+    print(f"{n_ok} succeeded, {n_skip} skipped, {n_fail} failed; {total_jets:,} jets in {config.output_dir}")
     if report:
-        console.rule("[6/6] Write report", style=STEP_STYLE)
         from .check import write_check_report
 
-        outcome = write_check_report(
-            config.output_dir, report_path, config.background_xsec, config.luminosity_fb
-        )
-        if outcome is None:
-            console.print("[yellow]No dataset output found to report on[/yellow]")
-        else:
-            n_datasets, n_warnings = outcome
-            if n_warnings:
-                console.print(
-                    f"[yellow]⚠ {n_warnings} warning(s) found across {n_datasets} datasets[/yellow]"
-                )
-            else:
-                console.print("[green]✓[/green] No issues found")
-            console.print(f"[green]✓[/green] Report written to {report_path.resolve()}")
-            report_line = f"\nReport: {report_path.resolve()}"
-
-    console.print()
-    result_style = "green" if n_fail == 0 else "yellow"
-    result = (
-        f"[green]{n_ok} succeeded[/green]  ·  "
-        f"[cyan]{n_skip} skipped[/cyan]  ·  "
-        f"[red]{n_fail} failed[/red]  ·  out of {len(datasets)}\n"
-        f"{total_jets:,} jets written to {config.output_dir}"
-        f"{report_line}"
-    )
-    console.print(Panel(result, title="Done", border_style=result_style, expand=False))
+        outcome = write_check_report(config.output_dir, report_path, config.background_xsec, config.luminosity_fb)
+        if outcome is not None:
+            print(f"{report_path}: {outcome[0]} datasets, {outcome[1]} warnings")
 
 
 if __name__ == "__main__":

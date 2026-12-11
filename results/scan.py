@@ -1,5 +1,5 @@
 import os
-from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 from typing import Optional
 
@@ -9,7 +9,7 @@ import vector
 
 from core.config import FetchConfig, parse_dataset
 from core.processing import jets_near_llps, leading_truth_jet_pt, llp_fiducial_mask
-from core.weighting import PB_TO_FB
+from core.weighting import expected_background_yield
 
 import results.base_emulation as base_emulation
 import results.checkpoint as checkpoint
@@ -33,9 +33,6 @@ def _llp_fiducial_params(config: FetchConfig) -> dict:
 
 
 def _merge_into(accumulator: dict, result: Optional[dict]) -> None:
-    """Fold one file's raw (unscaled) contribution into its dataset's
-    running total. Used both for files scored in this run and for files
-    restored from checkpoints, so resuming can't drift from scoring."""
     if result is None:
         return
     accumulator["raw_sum_of_weights"] += result["raw_sum_of_weights"]
@@ -47,16 +44,14 @@ def _merge_into(accumulator: dict, result: Optional[dict]) -> None:
 
 
 def _available_cpus() -> int:
-    """How many CPUs this process may actually use, reading the cgroup quota
-    rather than trusting os.cpu_count()."""
     cpus = os.cpu_count() or 1
-    try:  # cgroup v2
+    try:
         with open("/sys/fs/cgroup/cpu.max") as f:
             quota, period = f.read().split()
         if quota != "max":
             cpus = min(cpus, max(1, int(int(quota) / int(period))))
     except (OSError, ValueError):
-        try:  # cgroup v1
+        try:
             with open("/sys/fs/cgroup/cpu/cpu.cfs_quota_us") as f:
                 quota = int(f.read())
             with open("/sys/fs/cgroup/cpu/cpu.cfs_period_us") as f:
@@ -65,15 +60,12 @@ def _available_cpus() -> int:
                 cpus = min(cpus, max(1, quota // period))
         except (OSError, ValueError):
             pass
-    # sched_getaffinity catches CPU pinning, which the quota doesn't express
     if hasattr(os, "sched_getaffinity"):
         cpus = min(cpus, len(os.sched_getaffinity(0)))
     return cpus
 
 
 def _ensure_models(veto_model_path, track_model_path) -> None:
-    """Point this worker process's veto_emulation at the right model paths,
-    reloading the boosters only if the paths actually changed."""
     if (veto_emulation.veto_model_path != veto_model_path
             or veto_emulation.track_model_path != track_model_path):
         veto_emulation.veto_model_path = veto_model_path
@@ -83,33 +75,21 @@ def _ensure_models(veto_model_path, track_model_path) -> None:
 
 
 def _run_on_process_pool(jobs, task_args, max_workers, on_worker_activity):
-    """Score every job in a local process pool, yielding (name, result) as
-    each finishes. Bounded by this process's own CPU quota."""
     with ProcessPoolExecutor(max_workers=max_workers) as pool:
-        worker_count = pool._max_workers
-        if on_worker_activity is not None:
-            on_worker_activity(0, worker_count)
-
         futures = {
             pool.submit(_process_file, name, dataset, is_signal, file, event_offset, *task_args): name
-            for name, dataset, is_signal, file, event_offset, _total in jobs
+            for name, dataset, is_signal, file, event_offset in jobs
         }
-        pending = set(futures)
-        while pending:
-            # Poll rather than block in as_completed() so on_worker_activity
-            # keeps ticking between completions.
-            done, pending = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
+        for finished, future in enumerate(as_completed(futures), 1):
             if on_worker_activity is not None:
-                on_worker_activity(min(len(pending), worker_count), worker_count)
-            for future in done:
-                yield futures[future], future.result()
+                remaining = len(futures) - finished
+                on_worker_activity(min(remaining, max_workers), max_workers)
+            yield futures[future], future.result()
 
 
 def _dataset_weight_scale(
     is_signal: bool, dsid: int, raw_sum_of_weights: float, background_xsec: dict, luminosity_fb: float
 ) -> float:
-    """The constant a dataset's raw-mcEventWeight-weighted totals need
-    multiplying by, once its true sum_of_weights is known."""
     if raw_sum_of_weights == 0:
         return 0.0
     if is_signal:
@@ -117,13 +97,7 @@ def _dataset_weight_scale(
     entry = background_xsec.get(dsid)
     if entry is None:
         raise KeyError(f"No background_xsec entry for dsid {dsid} - add it to samples.yaml")
-    norm = (
-        entry["cross_section_pb"] * PB_TO_FB
-        * entry["filter_efficiency"]
-        * entry.get("k_factor", 1.0)
-        * luminosity_fb
-    )
-    return norm / raw_sum_of_weights
+    return expected_background_yield(entry, luminosity_fb) / raw_sum_of_weights
 
 
 def _process_file(
@@ -139,9 +113,6 @@ def _process_file(
     track_model_path=None,
     config: Optional[FetchConfig] = None,
 ) -> Optional[dict]:
-    """Score one file's rows from one dataset's held-out window - the unit of
-    work a ProcessPoolExecutor worker gets. Returns a raw, unscaled partial
-    result for run_scan to merge and rescale once the whole dataset is in."""
     try:
         if veto_model_path is not None:
             _ensure_models(veto_model_path, track_model_path)
@@ -156,10 +127,6 @@ def _process_file(
 def _score_file(
     dataset, is_signal, file, event_offset, all_events, score_cuts, config: Optional[FetchConfig] = None
 ) -> Optional[dict]:
-    """Score one file, a batch of events at a time, to bound peak memory.
-    Signal events are restricted to those with at least one fiducial LLP
-    (see llp_fiducial_mask), so the efficiency denominator and numerator
-    both count only those events."""
     info = parse_dataset(dataset, is_signal)
     config = config or FetchConfig()
 
@@ -195,8 +162,6 @@ def _score_file(
             eligible = eligible & matched
         trigger_counter.add(raw_weight, [ak.to_numpy(trigger_passed)])
 
-        # any(jet_pt>=CUT & bdt_score>=cut) over jets == max(bdt_score among
-        # jet_pt>=CUT jets) >= cut, for every cut at once.
         eligible_score = scored["bdt_score"][eligible]
         best_score = ak.to_numpy(ak.fill_none(ak.max(eligible_score, axis=1), -np.inf))
         veto_counter.add(raw_weight, list((best_score[:, None] >= score_cuts[None, :]).T))
@@ -209,7 +174,6 @@ def _score_file(
             jet_pt_sum_w += np.histogram(clipped, bins=JET_PT_BINS, weights=event_weight)[0]
             jet_pt_sum_w_sq += np.histogram(clipped, bins=JET_PT_BINS, weights=event_weight**2)[0]
 
-        # Drop this batch before reading the next, so only one is resident.
         del rows, base, scored, raw_weight
 
     if not any_rows:
@@ -241,12 +205,86 @@ def run_scan(
     checkpoint_dir=None,
     resume: bool = True,
 ) -> dict:
-    """One pass over the data: scores every dataset against the current
-    trigger emulation and every veto BDT score cut, and separately
-    accumulates each background tag's weighted leading-truth-jet_pt
-    spectrum. Work is submitted one file at a time to a process pool, and
-    `checkpoint_dir`, if given, makes the scan resumable. The `on_*`
-    callbacks drive a caller's progress display."""
+    """Score held-out events and combine the weighted counters across datasets."""
+    if checkpoint_dir is not None:
+        checkpoint_dir = Path(checkpoint_dir)
+        checkpoint.check_manifest(checkpoint_dir, checkpoint.manifest_for(
+            score_cuts, all_events, veto_emulation.veto_model_path, JET_PT_CUT,
+            JET_PT_BINS, llp_fiducial=_llp_fiducial_params(config)))
+
+    jobs = []
+    datasets = {}
+    partial = {}
+    file_counts = {}
+    completed = {}
+    resumed = 0
+
+    all_datasets = config.datasets()
+    for i, (dataset, is_signal) in enumerate(all_datasets, 1):
+        if on_resume_progress is not None:
+            on_resume_progress(i, len(all_datasets))
+        info = parse_dataset(dataset, is_signal)
+        name = queries.dataset_name(i, info.tag)
+        try:
+            files = list(queries.iter_windowed_files(delivered[name], all_events))
+        except Exception as exc:
+            print(f"skipping {name}: {exc}")
+            continue
+        if not files:
+            print(f"skipping {name}: no events in the test window")
+            continue
+
+        datasets[name] = (dataset, is_signal)
+        file_counts[name] = len(files)
+        completed[name] = 0
+        partial[name] = {
+            "raw_sum_of_weights": 0.0,
+            "trigger_counter": WeightedCounter(),
+            "veto_counter": WeightedCounter(len(score_cuts)),
+            "jet_pt_sum_w": np.zeros(len(JET_PT_BINS) - 1),
+            "jet_pt_sum_w_sq": np.zeros(len(JET_PT_BINS) - 1),
+        }
+
+        for _file_number, file, event_offset, _total in files:
+            if resume and checkpoint_dir is not None and checkpoint.already_done(checkpoint_dir, name, file):
+                _merge_into(partial[name], checkpoint.read(
+                    checkpoint.path_for(checkpoint_dir, name, file)))
+                completed[name] += 1
+                resumed += 1
+                continue
+            jobs.append((name, dataset, is_signal, file, event_offset))
+
+    scored_background = [did for did, signal in datasets.values() if not signal]
+    efficiencies = queries.background_preselection_efficiencies(config, scored_background)
+    if on_plan is not None:
+        on_plan(len(jobs), len(datasets), resumed)
+    if on_dataset is not None:
+        for name in datasets:
+            if completed[name] == file_counts[name]:
+                on_dataset(name)
+
+    if max_workers is None:
+        max_workers = _available_cpus()
+    task_args = (all_events, score_cuts, checkpoint_dir,
+                 veto_emulation.veto_model_path, veto_emulation.track_model_path, config)
+
+    for name, result in _run_on_process_pool(jobs, task_args, max_workers, on_worker_activity):
+        completed[name] += 1
+        if on_file_progress is not None:
+            on_file_progress(name, completed[name], file_counts[name])
+
+        if result is not None and "error" in result:
+            print(f"skipping a file in {name}: {result['error']}")
+        else:
+            _merge_into(partial[name], result)
+
+        if on_dataset is not None and completed[name] == file_counts[name]:
+            on_dataset(name)
+
+    return _combine_datasets(config, score_cuts, datasets, partial, efficiencies)
+
+
+def _combine_datasets(config, score_cuts, datasets, partial, efficiencies):
     current_trigger_signal = WeightedCounter()
     current_trigger_background = WeightedCounter()
     veto_signal = WeightedCounter(len(score_cuts))
@@ -255,154 +293,34 @@ def run_scan(
 
     inclusive_background_yield = 0.0
 
-    results_map = delivered
-
-    if checkpoint_dir is not None:
-        checkpoint_dir = Path(checkpoint_dir)
-        checkpoint.check_manifest(checkpoint_dir, checkpoint.manifest_for(
-            score_cuts, all_events, veto_emulation.veto_model_path, JET_PT_CUT,
-            JET_PT_BINS, llp_fiducial=_llp_fiducial_params(config)))
-
-    # One job per file (post-filtering), grouped by the dataset it belongs
-    # to so completed file results can be merged and, once a dataset's last
-    # file is in, scaled and folded into the overall counters.
-    jobs = []
-    dataset_info: dict[str, tuple] = {}  # name -> (dataset, is_signal)
-    pending_counts: dict[str, int] = {}  # name -> files not yet completed
-    completed_files: dict[str, int] = {}  # name -> files finished, for the display
-    partial: dict[str, dict] = {}  # name -> running unscaled accumulation
-    resumed = 0  # files taken from checkpoints rather than rescored
-
-    def _finalize_dataset(name: str) -> None:
-        """Every file of this dataset is in - apply the deferred
-        normalization and fold it into the run totals."""
-        nonlocal current_trigger_signal, current_trigger_background
-        nonlocal veto_signal, veto_background, inclusive_background_yield
-
-        dataset, is_signal = dataset_info[name]
+    for name, (dataset, is_signal) in datasets.items():
+        totals = partial[name]
         info = parse_dataset(dataset, is_signal)
-        p = partial.pop(name)
         scale = _dataset_weight_scale(
-            is_signal, info.dsid, p["raw_sum_of_weights"],
+            is_signal, info.dsid, totals["raw_sum_of_weights"],
             config.background_xsec, config.luminosity_fb,
         )
         if not is_signal:
-            selected_weight = p["raw_sum_of_weights"]
+            selected_weight = totals["raw_sum_of_weights"]
             if selected_weight <= 0:
                 raise ValueError(f"No positive scored background weight for {dataset}")
             inclusive_background_yield += scale * selected_weight
             if efficiencies[dataset] == 0:
                 raise ValueError(f"Zero preselection efficiency for {dataset} with selected events")
             scale *= efficiencies[dataset]
-        p["trigger_counter"].total_weight *= scale
-        p["trigger_counter"].total_weight_sq *= scale**2
-        p["trigger_counter"].fired_weight *= scale
-        p["veto_counter"].total_weight *= scale
-        p["veto_counter"].total_weight_sq *= scale**2
-        p["veto_counter"].fired_weight *= scale
+        for counter in (totals["trigger_counter"], totals["veto_counter"]):
+            counter.scale(scale)
 
         if is_signal:
-            current_trigger_signal += p["trigger_counter"]
-            veto_signal += p["veto_counter"]
+            current_trigger_signal += totals["trigger_counter"]
+            veto_signal += totals["veto_counter"]
         else:
-            current_trigger_background += p["trigger_counter"]
-            veto_background += p["veto_counter"]
-            # Σw scales linearly with the weight, Σw² quadratically.
+            current_trigger_background += totals["trigger_counter"]
+            veto_background += totals["veto_counter"]
             sum_w, sum_w_sq = background_jet_pt.setdefault(
                 info.tag, [np.zeros(len(JET_PT_BINS) - 1), np.zeros(len(JET_PT_BINS) - 1)])
-            sum_w += p["jet_pt_sum_w"] * scale
-            sum_w_sq += p["jet_pt_sum_w_sq"] * scale**2
-
-        if on_dataset is not None:
-            on_dataset(name)
-
-    all_datasets = config.datasets()
-    total_datasets = len(all_datasets)
-
-    def _plan_dataset(i: int, dataset: str, is_signal: bool) -> None:
-        """Work out one dataset's file list and how much of it is already
-        checkpointed, without scoring anything."""
-        nonlocal resumed
-        info = parse_dataset(dataset, is_signal)
-        name = queries.dataset_name(i, info.tag)
-        try:
-            files = results_map[name]
-        except KeyError as exc:
-            print(f"skipping {name}: {exc}")
-            return
-
-        try:
-            file_jobs = list(queries.iter_windowed_files(files, all_events))
-        except Exception as exc:
-            print(f"skipping {name}: {exc}")
-            return
-        if not file_jobs:
-            print(f"skipping {name}: no events{'' if all_events else ' in the test window'}")
-            return
-
-        dataset_info[name] = (dataset, is_signal)
-        pending_counts[name] = len(file_jobs)
-        partial[name] = {
-            "raw_sum_of_weights": 0.0,
-            "trigger_counter": WeightedCounter(),
-            "veto_counter": WeightedCounter(len(score_cuts)),
-            "jet_pt_sum_w": np.zeros(len(JET_PT_BINS) - 1),
-            "jet_pt_sum_w_sq": np.zeros(len(JET_PT_BINS) - 1),
-        }
-        total_files = len(file_jobs)
-        completed_files[name] = 0
-
-        for _file_number, file, event_offset, _total in file_jobs:
-            if resume and checkpoint_dir is not None and checkpoint.already_done(checkpoint_dir, name, file):
-                _merge_into(partial[name], checkpoint.read(
-                    checkpoint.path_for(checkpoint_dir, name, file)))
-                pending_counts[name] -= 1
-                completed_files[name] += 1
-                resumed += 1
-                continue
-            jobs.append((name, dataset, is_signal, file, event_offset, total_files))
-
-    for i, (dataset, is_signal) in enumerate(all_datasets, 1):
-        _plan_dataset(i, dataset, is_signal)
-        if on_resume_progress is not None:
-            on_resume_progress(i, total_datasets)
-
-    scored_background = [dataset for dataset, is_signal in dataset_info.values() if not is_signal]
-    efficiencies = queries.background_preselection_efficiencies(config, scored_background)
-
-    if max_workers is None:
-        max_workers = _available_cpus()
-
-    if on_plan is not None:
-        on_plan(len(jobs), len(pending_counts), resumed)
-
-    # Datasets whose every file came back from a checkpoint have nothing to
-    # queue, so no future will ever complete for them - finalize them here
-    # or they'd be silently dropped from the totals on a resumed run.
-    for name in [n for n, left in pending_counts.items() if left == 0]:
-        _finalize_dataset(name)
-
-    file_totals = {name: total for name, _d, _s, _f, _o, total in jobs}
-    task_args = (all_events, score_cuts, checkpoint_dir,
-                 veto_emulation.veto_model_path, veto_emulation.track_model_path, config)
-
-    for name, result in _run_on_process_pool(jobs, task_args, max_workers, on_worker_activity):
-        pending_counts[name] -= 1
-        completed_files[name] += 1
-        if on_file_progress is not None:
-            # Files *finished*, so this reaches N/N exactly when the dataset
-            # is done and its row comes off screen.
-            on_file_progress(name, completed_files[name], file_totals[name])
-
-        if result is not None and "error" in result:
-            print(f"skipping a file in {name}: {result['error']}")
-        else:
-            # result None means the file's rows were entirely masked out -
-            # nothing to merge, but it still counts as done.
-            _merge_into(partial[name], result)
-
-        if pending_counts[name] == 0:
-            _finalize_dataset(name)
+            sum_w += totals["jet_pt_sum_w"] * scale
+            sum_w_sq += totals["jet_pt_sum_w_sq"] * scale**2
 
     background_jet_pt = {
         tag: (JET_PT_BINS, sum_w, sum_w_sq)

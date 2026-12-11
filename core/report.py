@@ -1,10 +1,7 @@
-"""Shared self-contained-HTML-report building blocks, used by fetch/check.py's
-fetch report, train/report.py's training report, and results/report.py's
-BDT scan report.
-"""
-
 import base64
+import html
 import io
+from pathlib import Path
 
 import matplotlib
 
@@ -15,71 +12,38 @@ from matplotlib.figure import Figure  # noqa: E402
 
 
 def figure_to_data_uri(fig: Figure, dpi: int = 100) -> str:
-    """Render one figure to a base64 PNG data URI, and close it."""
+    """Embed a figure as PNG and close it."""
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight")
     plt.close(fig)
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-LINEAR_X_MAX_PT = 200.0  # linear-x variants zoom into this range - see docstring below
+LINEAR_X_MAX_PT = 200.0
 
 
 def build_background_pt_figure(
     pt_by_tag: dict[str, tuple[np.ndarray, np.ndarray]], x_log: bool, y_log: bool, n_bins: int,
     xlabel: str = "jet_pt [GeV]",
 ) -> Figure:
-    """One axis-scale variant of the background jet_pt histogram, stacked by
-    JZ tag, with a statistical error bar on the total stack height."""
     all_pt = np.concatenate([pt for pt, _weight in pt_by_tag.values()])
-    all_weight = np.concatenate([weight for _pt, weight in pt_by_tag.values()])
     if x_log:
         bins = np.logspace(np.log10(all_pt.min()), np.log10(all_pt.max()), n_bins)
     else:
         bins = np.linspace(0.0, LINEAR_X_MAX_PT, n_bins)
 
-    tags = sorted(pt_by_tag)  # JZ0, JZ1, ... - alphabetical matches numeric here
-    cmap = plt.get_cmap("viridis")
-    colors = [cmap(i / max(len(tags) - 1, 1)) for i in range(len(tags))]
-
-    fig, ax = plt.subplots(figsize=(9, 5.5))
-    ax.hist(
-        [pt_by_tag[tag][0] for tag in tags],
-        bins=bins,
-        weights=[pt_by_tag[tag][1] for tag in tags],
-        stacked=True,
-        histtype="bar",
-        color=colors,
-        label=tags,
-        linewidth=0,
-    )
-    total_counts, _ = np.histogram(all_pt, bins=bins, weights=all_weight)
-    sum_sq_weight, _ = np.histogram(all_pt, bins=bins, weights=all_weight**2)
-    centers = 0.5 * (bins[:-1] + bins[1:])
-    ax.errorbar(
-        centers, total_counts, yerr=np.sqrt(sum_sq_weight),
-        fmt="none", ecolor="#edeff1", elinewidth=1, capsize=2,
-    )
-    if x_log:
-        ax.set_xscale("log")
-    else:
-        ax.set_xlim(0.0, LINEAR_X_MAX_PT)
-    if y_log:
-        ax.set_yscale("log")
-    ax.set_xlabel(xlabel)
-    ax.set_ylabel(r"$\Sigma$ mcEventWeight / bin")
-    ax.set_title(f"x {'log' if x_log else 'linear'}, y {'log' if y_log else 'linear'}")
-    ax.legend(fontsize=7, ncol=3)
-    fig.tight_layout()
-    return fig
+    histograms = {}
+    for tag, (pt, weights) in pt_by_tag.items():
+        sum_w = np.histogram(pt, bins=bins, weights=weights)[0]
+        sum_w_sq = np.histogram(pt, bins=bins, weights=weights**2)[0]
+        histograms[tag] = (bins, sum_w, sum_w_sq)
+    return build_prebinned_background_pt_figure(histograms, x_log, y_log, xlabel)
 
 
 def build_prebinned_background_pt_figure(
     hist_by_tag: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]],
     x_log: bool, y_log: bool, xlabel: str = "jet_pt [GeV]",
 ) -> Figure:
-    """The same stacked background jet_pt figure as above, but from
-    pre-summed histograms rather than individual jets."""
     tags = sorted(hist_by_tag)
     edges = hist_by_tag[tags[0]][0]
     centers = 0.5 * (edges[:-1] + edges[1:])
@@ -248,3 +212,75 @@ HTML_STYLE = """
   .panel { display: none; }
   .panel.active { display: block; }
 """
+
+
+_REPORT_EXTRA_STYLE = """
+  pre.log {
+    background: var(--surface-alt);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 1rem 1.25rem;
+    max-height: 32rem;
+    overflow: auto;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+                 "Liberation Mono", monospace;
+  }
+"""
+
+
+def write_report(report_path: Path, command: str, title: str, summary_rows, figures, log_text=None):
+    plots_title = "Diagnostic plots" if log_text is not None else "Plots"
+    log_section = ""
+    if log_text is not None:
+        log_section = (f'<section class="card"><h2>Training log</h2>'
+                       f'<pre class="log">{html.escape(log_text)}</pre></section>')
+    rows_html = "\n".join(
+        f"      <tr><td>{html.escape(key)}</td><td>{html.escape(value)}</td></tr>" for key, value in summary_rows
+    )
+    plots_html = "\n".join(
+        f'      <figure><img src="{figure_to_data_uri(fig)}" alt="{html.escape(name)}">'
+        f"<figcaption>{html.escape(name)}</figcaption></figure>"
+        for name, fig in figures.items()
+    )
+
+    document = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(title)}</title>
+<style>{HTML_STYLE}{_REPORT_EXTRA_STYLE}</style>
+</head>
+<body>
+<div class="navbar">CalRatio BDT <span class="sub">{html.escape(command)}</span></div>
+<div class="hero">
+  <div class="wrap">
+    <h1>{html.escape(title)}</h1>
+  </div>
+</div>
+<main>
+  <div class="wrap">
+    <section class="card">
+      <h2>Summary</h2>
+      <table>
+{rows_html}
+      </table>
+    </section>
+    <div class="card">
+      <h2>{plots_title}</h2>
+      <div class="plots">
+{plots_html}
+      </div>
+    </div>
+{log_section}
+  </div>
+</main>
+</body>
+</html>
+"""
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(document, encoding="utf-8")

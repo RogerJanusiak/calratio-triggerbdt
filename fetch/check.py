@@ -1,17 +1,3 @@
-"""
-Check for CalRatio BDT training data.
-
-Scans the parquet files a `rjbdt fetch` run produced in a directory,
-summarizes each dataset (event/jet counts, signal/background split,
-GEV/CalRatio pass counts, and sanity-check warnings), and writes a single
-self-contained HTML report: a dropdown picks a sample (or the pooled "All
-datasets" view) and shows that sample's summary table and histograms.
-
-`write_check_report` is called automatically by `rjbdt fetch` itself (see
-fetch/fetch.py) once every dataset in the run has been fetched - there is no
-separate `rjbdt fetch check` command.
-"""
-
 import html
 import json
 import re
@@ -21,15 +7,6 @@ from typing import Optional
 
 import awkward as ak
 import numpy as np
-from rich.console import Console
-from rich.progress import (
-    BarColumn,
-    MofNCompleteColumn,
-    Progress,
-    SpinnerColumn,
-    TextColumn,
-    TimeElapsedColumn,
-)
 
 import matplotlib
 
@@ -45,24 +22,7 @@ from core.weighting import (  # noqa: E402
     with_sum_of_weights,
 )
 
-console = Console()
 
-
-def _make_progress() -> Progress:
-    """The same spinner + bar + count + elapsed-time layout used by `rjbdt fetch`'s
-    own per-dataset progress bar, for a consistent look across both commands."""
-    return Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        MofNCompleteColumn(),
-        TimeElapsedColumn(),
-        console=console,
-    )
-
-# The report page is dark (see HTML_STYLE - the palette is lifted from
-# tryservicex.org), so the figures have to be dark too: matplotlib's default
-# white canvas would punch a glaring white hole in every panel.
 plt.rcParams.update(
     {
         "figure.facecolor": "#26292d",
@@ -101,7 +61,6 @@ HISTOGRAM_FIELDS = [
 
 
 def discover_dataset_stems(output_dir: Path) -> list[str]:
-    """Every dataset's file stem, one per group of _NNN.parquet chunks found."""
     stems = set()
     for p in output_dir.glob("*.parquet"):
         m = CHUNK_RE.match(p.name)
@@ -111,7 +70,6 @@ def discover_dataset_stems(output_dir: Path) -> list[str]:
 
 
 def load_dataset(output_dir: Path, stem: str) -> tuple[ak.Array, dict]:
-    """Concatenate every chunk for one dataset, plus its _n_events.json sidecar."""
     chunk_files = sorted(output_dir.glob(f"{stem}_[0-9][0-9][0-9].parquet"))
     rows = ak.concatenate([ak.from_parquet(f) for f in chunk_files]) if chunk_files else ak.Array([])
 
@@ -122,7 +80,6 @@ def load_dataset(output_dir: Path, stem: str) -> tuple[ak.Array, dict]:
 
 @dataclass
 class DatasetSummary:
-    """Everything the report needs to know about one dataset's output."""
 
     label: str
     is_signal: bool
@@ -138,7 +95,6 @@ class DatasetSummary:
 
 
 def summarize_dataset(label: str, rows: ak.Array, meta: dict) -> DatasetSummary:
-    """Compute the report's per-dataset stats and sanity-check warnings."""
     n_jets = len(rows)
     warnings: list[str] = []
 
@@ -183,8 +139,6 @@ def summarize_dataset(label: str, rows: ak.Array, meta: dict) -> DatasetSummary:
 
 
 def _cut_region_summary(rows: ak.Array, label: str) -> DatasetSummary:
-    """Summary table for a post-hoc jet selection (e.g. jets failing the
-    CalRatio cut), as opposed to a whole fetched dataset."""
     if len(rows) == 0:
         return summarize_dataset(label, rows, {})
     event_mask = _first_occurrence_mask(rows)
@@ -209,8 +163,6 @@ def _first_occurrence_mask(rows: ak.Array) -> np.ndarray:
 
 
 def derive_histogram_arrays(rows: ak.Array) -> tuple[dict[str, np.ndarray], np.ndarray]:
-    """Flat numpy array per histogram field, including the derived
-    n_nearby_tracks, plus the event_mask used to dedup event-level fields."""
     if len(rows) == 0:
         return {}, np.array([], dtype=bool)
 
@@ -229,17 +181,11 @@ def derive_histogram_arrays(rows: ak.Array) -> tuple[dict[str, np.ndarray], np.n
 def build_histogram_figure(
     field_name: str, series: list[tuple[str, np.ndarray, np.ndarray, str]], y_log: bool = False
 ) -> Figure:
-    """One field's mcEventWeight-weighted, density-normalized histogram, with
-    one or more overlaid series as (label, values, weights, color) and a
-    per-bin statistical error bar on each."""
     fig, ax = plt.subplots(figsize=(5, 3.2))
-    with np.errstate(invalid="ignore"):  # an empty series draws nothing
+    with np.errstate(invalid="ignore"):
         for label, values, weights, color in series:
             if len(values) == 0:
                 continue
-            # Only finite values can be binned. A field can be NaN throughout (e.g.
-            # jet_width on HLT jets, which have no Width), which would otherwise
-            # make np.histogram fail on its non-finite range.
             finite = np.isfinite(values)
             if not finite.any():
                 continue
@@ -267,25 +213,18 @@ def build_histogram_figure(
 def _add_histogram_figures(
     figures: dict[str, Figure], field_name: str, series: list[tuple[str, np.ndarray, np.ndarray, str]]
 ) -> None:
-    """Adds one histogram figure for field_name, plus a log-y variant too
-    for jet_pt specifically."""
     figures[field_name] = build_histogram_figure(field_name, series)
     if field_name == "jet_pt":
         figures[f"{field_name} (log y)"] = build_histogram_figure(field_name, series, y_log=True)
 
 
 def _from_background_dataset(rows: ak.Array) -> np.ndarray:
-    """Mask of rows from background datasets. Not the same as `signal == 0`:
-    jets near non-fiducial LLPs are label 0 but come from signal datasets,
-    which have no cross section to weight by."""
     return ak.to_numpy(rows["is_signal"]) == 0
 
 
 def _background_leading_truth_pt_by_tag(
     rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
 ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """Background leading-truth-jet_pt/cross-section weight, one entry per
-    event, finite and pt>0 only, grouped by JZ tag."""
     if len(rows) == 0:
         return {}
 
@@ -311,9 +250,6 @@ def _background_leading_truth_pt_by_tag(
 def render_background_pt_figure(
     rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0, n_bins: int = 150
 ) -> Optional[Figure]:
-    """One log-x/log-y, cross-section-weighted figure of background leading
-    truth jet_pt, stacked by JZ dataset. Returns None if there's no
-    background to plot."""
     pt_by_tag = _background_leading_truth_pt_by_tag(rows, background_xsec, luminosity_fb)
     if not pt_by_tag:
         return None
@@ -322,83 +258,56 @@ def render_background_pt_figure(
     )
 
 
-def render_dataset_figures(rows: ak.Array, label: str, color: str) -> dict[str, Figure]:
-    """One weighted histogram figure per field, this (background/JZ) dataset's own rows only."""
-    if len(rows) == 0:
-        return {}
-    arrays, event_mask = derive_histogram_arrays(rows)
-    weight = ak.to_numpy(rows["mcEventWeight"])
-    figures: dict[str, Figure] = {}
-    for field_name, values in arrays.items():
-        w = weight[event_mask] if field_name == "mu" else weight
-        _add_histogram_figures(figures, field_name, [(label, values, w, color)])
+def _histograms(groups):
+    series = {field: [] for field in HISTOGRAM_FIELDS}
+    for label, rows, weights, color in groups:
+        arrays, event_mask = derive_histogram_arrays(rows)
+        for field, values in arrays.items():
+            field_weights = weights[event_mask] if field == "mu" else weights
+            series[field].append((label, values, field_weights, color))
+    figures = {}
+    for field, overlays in series.items():
+        _add_histogram_figures(figures, field, overlays)
     return figures
+
+
+def _background_group(rows, background_xsec, luminosity_fb):
+    weights = cross_section_weight(rows, background_xsec, luminosity_fb) if len(rows) else np.array([])
+    return "background (all JZ)", rows, weights, "#4C72B0"
+
+
+def render_dataset_figures(rows: ak.Array, label: str, color: str) -> dict[str, Figure]:
+    if not len(rows):
+        return {}
+    return _histograms([(label, rows, ak.to_numpy(rows["mcEventWeight"]), color)])
 
 
 def render_dataset_vs_background_figures(
-    rows: ak.Array,
-    label: str,
-    background_rows: ak.Array,
-    background_xsec: dict[int, dict],
-    luminosity_fb: float = 1.0,
+    rows: ak.Array, label: str, background_rows: ak.Array, background_xsec: dict, luminosity_fb: float = 1.0,
 ) -> dict[str, Figure]:
-    """One weighted overlay per field: this signal dataset's own jets vs.
-    the total pooled JZ background."""
-    if len(rows) == 0:
+    if not len(rows):
         return {}
-    arrays, event_mask = derive_histogram_arrays(rows)
-    weight = ak.to_numpy(rows["mcEventWeight"])
-    background_arrays, background_event_mask = derive_histogram_arrays(background_rows)
-    background_weight = (
-        cross_section_weight(background_rows, background_xsec, luminosity_fb)
-        if len(background_rows) > 0 else np.array([])
-    )
-
-    figures: dict[str, Figure] = {}
-    for field_name, values in arrays.items():
-        w = weight[event_mask] if field_name == "mu" else weight
-        series = [(label, values, w, "#DD8452")]
-        if field_name in background_arrays:
-            bg_w = background_weight[background_event_mask] if field_name == "mu" else background_weight
-            series.append(("background (all JZ)", background_arrays[field_name], bg_w, "#4C72B0"))
-        _add_histogram_figures(figures, field_name, series)
-    return figures
+    return _histograms([
+        (label, rows, ak.to_numpy(rows["mcEventWeight"]), "#DD8452"),
+        _background_group(background_rows, background_xsec, luminosity_fb),
+    ])
 
 
 def render_signal_vs_background_figures(
-    aggregate_rows: ak.Array, background_xsec: dict[int, dict], luminosity_fb: float = 1.0
+    aggregate_rows: ak.Array, background_xsec: dict, luminosity_fb: float = 1.0,
 ) -> dict[str, Figure]:
-    """All signal benchmarks combined vs. all JZ background combined, one
-    weighted overlay per field."""
-    if len(aggregate_rows) == 0:
+    if not len(aggregate_rows):
         return {}
-
-    signal_rows = aggregate_rows[ak.to_numpy(aggregate_rows["signal"]).astype(bool)]
-    background_rows = aggregate_rows[_from_background_dataset(aggregate_rows)]
-
-    signal_weight = per_dsid_normalized_weight(signal_rows) if len(signal_rows) > 0 else np.array([])
-    background_weight = (
-        cross_section_weight(background_rows, background_xsec, luminosity_fb)
-        if len(background_rows) > 0 else np.array([])
-    )
-    signal_arrays, signal_event_mask = derive_histogram_arrays(signal_rows)
-    background_arrays, background_event_mask = derive_histogram_arrays(background_rows)
-
-    figures: dict[str, Figure] = {}
-    for field_name in HISTOGRAM_FIELDS:
-        series = []
-        if field_name in signal_arrays:
-            sig_w = signal_weight[signal_event_mask] if field_name == "mu" else signal_weight
-            series.append(("signal (all benchmarks)", signal_arrays[field_name], sig_w, "#DD8452"))
-        if field_name in background_arrays:
-            bg_w = background_weight[background_event_mask] if field_name == "mu" else background_weight
-            series.append(("background (all JZ)", background_arrays[field_name], bg_w, "#4C72B0"))
-        _add_histogram_figures(figures, field_name, series)
-    return figures
+    signal = aggregate_rows[ak.to_numpy(aggregate_rows["signal"]).astype(bool)]
+    background = aggregate_rows[_from_background_dataset(aggregate_rows)]
+    weights = per_dsid_normalized_weight(signal) if len(signal) else np.array([])
+    return _histograms([
+        ("signal (all benchmarks)", signal, weights, "#DD8452"),
+        _background_group(background, background_xsec, luminosity_fb),
+    ])
 
 
 def _summary_table_rows(summary: DatasetSummary) -> list[tuple[str, str]]:
-    """The (label, value) pairs for a sample's summary table."""
     return [
         ("Events", f"{summary.n_events:,}"),
         ("Jets", f"{summary.n_jets:,}"),
@@ -412,7 +321,6 @@ def _summary_table_rows(summary: DatasetSummary) -> list[tuple[str, str]]:
 
 
 def _summary_table_html(summary: DatasetSummary) -> str:
-    """A sample's summary table, plus its warnings block if it has any."""
     rows = "\n".join(
         f"      <tr><td>{html.escape(key)}</td><td>{html.escape(value)}</td></tr>"
         for key, value in _summary_table_rows(summary)
@@ -425,7 +333,6 @@ def _summary_table_html(summary: DatasetSummary) -> str:
 
 
 def _plots_html(figures: dict[str, Figure]) -> str:
-    """A sample's figures as an inline grid, one captioned image per figure."""
     if not figures:
         return '  <div class="card"><p class="empty">No plots for this sample.</p></div>'
     cells = "\n".join(
@@ -439,7 +346,6 @@ def _plots_html(figures: dict[str, Figure]) -> str:
 def _panel_html(
     key: str, title: str, summary: DatasetSummary, figures: dict[str, Figure], kind: str = ""
 ) -> str:
-    """One dropdown-selectable panel: a sample's heading, table and plots."""
     badge = (
         f'<span class="badge badge--{kind}">{html.escape(kind)}</span>' if kind else ""
     )
@@ -476,9 +382,6 @@ def render_html_report(
     background_xsec: dict[int, dict],
     luminosity_fb: float = 1.0,
 ) -> None:
-    """Build the self-contained HTML report: one panel per sample, plus an
-    "All datasets" overview and a "CalRatio cut region" panel, switched
-    between with a dropdown."""
     background_rows = (
         aggregate_rows[_from_background_dataset(aggregate_rows)]
         if len(aggregate_rows) > 0
@@ -488,60 +391,49 @@ def render_html_report(
     options = ['    <option value="all">All datasets</option>']
     panels: list[str] = []
 
-    with _make_progress() as progress:
-        task = progress.add_task("Building report", total=2 + len(dataset_summaries))
+    aggregate_figures = render_signal_vs_background_figures(aggregate_rows, background_xsec, luminosity_fb)
+    background_pt_figure = render_background_pt_figure(aggregate_rows, background_xsec, luminosity_fb)
+    if background_pt_figure is not None:
+        aggregate_figures["background leading truth jet_pt"] = background_pt_figure
+    panels.append(_panel_html("all", "All datasets", aggregate_summary, aggregate_figures))
 
-        progress.update(task, description="All datasets")
-        aggregate_figures = {
-            **render_signal_vs_background_figures(aggregate_rows, background_xsec, luminosity_fb),
-        }
-        background_pt_figure = render_background_pt_figure(aggregate_rows, background_xsec, luminosity_fb)
-        if background_pt_figure is not None:
-            aggregate_figures["background leading truth jet_pt"] = background_pt_figure
-        panels.append(_panel_html("all", "All datasets", aggregate_summary, aggregate_figures))
-        progress.advance(task)
+    failed_calratio_mask = (
+        ~ak.to_numpy(aggregate_rows["passes_calratio"]).astype(bool)
+        if len(aggregate_rows) > 0
+        else np.array([], dtype=bool)
+    )
+    failed_calratio_rows = aggregate_rows[failed_calratio_mask] if len(aggregate_rows) > 0 else aggregate_rows
+    failed_calratio_summary = _cut_region_summary(
+        failed_calratio_rows, "CalRatio cut region (failed)"
+    )
+    failed_calratio_figures = render_signal_vs_background_figures(
+        failed_calratio_rows, background_xsec, luminosity_fb
+    )
+    options.append(
+        '    <option value="cut_region_calratio">CalRatio cut region (failed)</option>'
+    )
+    panels.append(
+        _panel_html(
+            "cut_region_calratio",
+            "CalRatio cut region (failed jets)",
+            failed_calratio_summary,
+            failed_calratio_figures,
+        )
+    )
 
-        progress.update(task, description="CalRatio cut region")
-        failed_calratio_mask = (
-            ~ak.to_numpy(aggregate_rows["passes_calratio"]).astype(bool)
-            if len(aggregate_rows) > 0
-            else np.array([], dtype=bool)
-        )
-        failed_calratio_rows = aggregate_rows[failed_calratio_mask] if len(aggregate_rows) > 0 else aggregate_rows
-        failed_calratio_summary = _cut_region_summary(
-            failed_calratio_rows, "CalRatio cut region (failed)"
-        )
-        failed_calratio_figures = render_signal_vs_background_figures(
-            failed_calratio_rows, background_xsec, luminosity_fb
-        )
+    for i, (summary, rows) in enumerate(zip(dataset_summaries, dataset_rows)):
+        if summary.is_signal:
+            figures = render_dataset_vs_background_figures(
+                rows, summary.label, background_rows, background_xsec, luminosity_fb
+            )
+        else:
+            figures = render_dataset_figures(rows, summary.label, "#4C72B0")
+        key = f"ds-{i}"
+        kind = "signal" if summary.is_signal else "background"
         options.append(
-            '    <option value="cut_region_calratio">CalRatio cut region (failed)</option>'
+            f'    <option value="{key}">{html.escape(summary.label)} ({kind})</option>'
         )
-        panels.append(
-            _panel_html(
-                "cut_region_calratio",
-                "CalRatio cut region (failed jets)",
-                failed_calratio_summary,
-                failed_calratio_figures,
-            )
-        )
-        progress.advance(task)
-
-        for i, (summary, rows) in enumerate(zip(dataset_summaries, dataset_rows)):
-            progress.update(task, description=summary.label)
-            if summary.is_signal:
-                figures = render_dataset_vs_background_figures(
-                    rows, summary.label, background_rows, background_xsec, luminosity_fb
-                )
-            else:
-                figures = render_dataset_figures(rows, summary.label, "#4C72B0")
-            key = f"ds-{i}"
-            kind = "signal" if summary.is_signal else "background"
-            options.append(
-                f'    <option value="{key}">{html.escape(summary.label)} ({kind})</option>'
-            )
-            panels.append(_panel_html(key, summary.label, summary, figures, kind))
-            progress.advance(task)
+        panels.append(_panel_html(key, summary.label, summary, figures, kind))
 
     n_warnings = sum(len(s.warnings) for s in dataset_summaries)
     warning_note = (
@@ -591,9 +483,6 @@ def write_check_report(
     background_xsec: dict[int, dict],
     luminosity_fb: float = 1.0,
 ) -> Optional[tuple[int, int]]:
-    """Scan `rjbdt fetch`'s output parquet files in `output_dir` and write the
-    self-contained HTML report to `report_path`. Returns `(n_datasets,
-    n_warnings)`, or `None` if there's no fetch output to report on yet."""
     stems = discover_dataset_stems(output_dir)
     if not stems:
         return None

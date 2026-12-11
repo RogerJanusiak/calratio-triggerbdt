@@ -1,22 +1,12 @@
-"""Combines rjbdt's three generated HTML reports (fetch, train, results)
-into a single self-contained HTML file: one shared navbar/header, then each
-report's own content stacked as its own section with a short "what this
-page shows" blurb prepended.
-
-Meant to be committed to the repo (as the one file `public/index.html` by
-default) and published via GitLab Pages - this module only writes files, it
-never touches git itself.
-"""
-
 import html
 from pathlib import Path
 from typing import NamedTuple, Optional
 
 
 class ReportPage(NamedTuple):
-    key: str  # section anchor id, e.g. "fetch"
-    title: str  # section heading, e.g. "Fetch report"
-    description: str  # the read-me blurb shown at the top of the section
+    key: str
+    title: str
+    description: str
 
 
 PAGES: list[ReportPage] = [
@@ -49,9 +39,6 @@ PAGES: list[ReportPage] = [
     ),
 ]
 
-# Every report built from core/report.py's HTML_STYLE shares this exact
-# opening - see fetch/check.py, train/report.py, results/report.py. One
-# string splice at this anchor is all _inject_blurb needs, no HTML parser.
 _MAIN_WRAP_ANCHOR = '<main>\n  <div class="wrap">'
 
 
@@ -60,8 +47,6 @@ def _blurb_card(description: str) -> str:
 
 
 def _inject_blurb(document: str, description: str) -> str:
-    """Insert a short "what this page shows" card right after <main>'s
-    opening wrap div. Raises ValueError if the anchor isn't found."""
     if _MAIN_WRAP_ANCHOR not in document:
         raise ValueError(
             "Expected '<main>\\n  <div class=\"wrap\">' in the report HTML - "
@@ -71,8 +56,6 @@ def _inject_blurb(document: str, description: str) -> str:
 
 
 def _extract_section(document: str) -> str:
-    """Pull one report's <body> inner content out, dropping its own navbar
-    div (the combined page uses a single shared one)."""
     body = document.split("<body>", 1)[1].split("</body>", 1)[0]
     navbar_start = body.find('<div class="navbar">')
     if navbar_start != -1:
@@ -118,9 +101,6 @@ def combine_reports(
     results_report: Optional[Path],
     output_path: Path,
 ) -> list[str]:
-    """Read whichever of the three reports exist, inject a short read-me
-    blurb into each, and write them all as sections of one combined HTML
-    file at `output_path`. Returns the list of report keys included."""
     inputs = {"fetch": fetch_report, "train": train_report, "results": results_report}
 
     sections: list[tuple[ReportPage, str]] = []

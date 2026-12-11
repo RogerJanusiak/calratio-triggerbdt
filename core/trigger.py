@@ -1,11 +1,3 @@
-"""Trigger-decision-tool helper for AOD fetches.
-
-Copied from calratioemulation/utils.py (that package isn't a dependency of this
-one). ``tdt_jet_passed(trigger, jet, container)`` is True when ``jet`` matches
-(dR < 0.01) an HLT jet that fired ``trigger``. Only meaningful on AODs, which
-carry the HLT navigation; DAODs don't.
-"""
-
 import ast
 from typing import Tuple, TypeVar
 
@@ -16,7 +8,6 @@ T = TypeVar("T")
 
 
 def _add_decision_tool(s: ObjectStream[T]) -> ObjectStream[T]:
-    "Add code block for a decision tool initialization"
     return s.MetaData(
         {
             "metadata_type": "inject_code",

@@ -26,7 +26,6 @@ def load_track_model(model_path) -> xgb.Booster:
 
 @dataclass
 class TopLevelEvent:
-    """ Dataclass allowing easier ServiceX query creation. """
     event_info: EventInfo_v1
     jets: FADLStream[Jet_v1]
     tracks: FADLStream[TrackParticle_v1]
@@ -36,7 +35,6 @@ class TopLevelEvent:
 
 
 def build_query(config: FetchConfig, is_signal: bool):
-    """Build the func_adl query - different for signal vs background."""
     c = config.containers
 
     query = FuncADLQueryPHYS()
@@ -71,7 +69,6 @@ def build_query(config: FetchConfig, is_signal: bool):
             )
         ).Where(lambda e: e.jets.Count() > 0)
 
-    # HLT jets have no Width attribute (see core/processing.build_jets).
     has_width = config.input_format == "daod"
 
     if is_signal:
@@ -150,7 +147,6 @@ def build_query(config: FetchConfig, is_signal: bool):
 
 
 def build_sample(name: str, dataset: str, is_signal: bool, config: FetchConfig) -> Sample:
-    """Build the ServiceX Sample for one dataset, with the query and num_files set."""
     return Sample(
         Name=name,
         Dataset=servicex_dataset(dataset, config),

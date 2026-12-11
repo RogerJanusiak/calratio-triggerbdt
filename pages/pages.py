@@ -1,20 +1,3 @@
-"""
-`rjbdt pages` - combines the three reports rjbdt's other commands already
-write (`rjbdt fetch`'s fetch report, `rjbdt train`'s training report, and
-`rjbdt results`' results report) into one combined HTML file (defaults to
-`public/index.html`, matching GitLab Pages' convention), with a short
-"what this page shows" description on every section.
-
-This command only writes a file - it doesn't touch git. Commit the output
-yourself (e.g. `git add public/index.html && git commit`) to publish it via
-the repo's `pages` CI job (see .gitlab-ci.yml).
-
-Usage:
-    rjbdt pages
-    rjbdt pages --fetch-report fetch_report.html --train-report train_report.html \\
-        --results-report results_report.html --output public/index.html
-"""
-
 from pathlib import Path
 
 import typer

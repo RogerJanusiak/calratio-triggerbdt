@@ -12,8 +12,6 @@ from fetch.query import load_track_model
 
 
 def write_chunk(data_queue: list, output: str, file_index: int) -> bool:
-    """Concatenate buffered rows and write one parquet chunk file. Returns
-    whether a file was actually written."""
     if not data_queue:
         return False
     full = ak.concatenate(data_queue, axis=0)
@@ -36,7 +34,6 @@ def write_fetch_metadata(
     n_jets: int,
     sum_weight_total: float,
 ) -> None:
-    """Write the per-dataset `_n_events.json` sidecar."""
     with open(output.replace(".parquet", "_n_events.json"), "w") as f:
         json.dump(
             {
@@ -54,8 +51,6 @@ def write_fetch_metadata(
 
 def run_fetch(dataset: str, files, info: DatasetInfo, config: FetchConfig, output: str,
               model: Optional[xgb.Booster] = None) -> int:
-    """Process one dataset's already-delivered ServiceX files and write its
-    parquet. Returns the number of jets written."""
     if model is None:
         model = load_track_model(config.track_model)
 
@@ -82,7 +77,7 @@ def run_fetch(dataset: str, files, info: DatasetInfo, config: FetchConfig, outpu
         jet_count += len(rows)
         n_signal += int(ak.sum(rows["signal"]))
 
-        if (event_size / 1_073_741_824) >= 4:  # 4 GB in-memory
+        if (event_size / 1_073_741_824) >= 4:
             write_chunk(data_queue, output, file_index)
             data_queue = []
             file_index += 1

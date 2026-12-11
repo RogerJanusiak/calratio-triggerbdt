@@ -5,7 +5,7 @@ import pandas as pd
 import xgboost as xgb
 
 from core.config import DEFAULT_MODEL_PATH
-from core.processing import build_jets, build_tracks, match_tracks_to_jets, score_tracks, summarize_nearby_tracks
+from core.processing import build_jets, build_tracks, match_tracks_to_jets, score_tracks, track_features
 from core.features import FEATURES
 
 track_model_path = DEFAULT_MODEL_PATH
@@ -34,22 +34,11 @@ def score(sample):
     track_scores = score_tracks(sample, track_model)
     tracks = build_tracks(sample, track_scores)
     nearby_tracks, nearby_dR = match_tracks_to_jets(jets, tracks, track_jet_delta_r)
-    n_tracks, min_track_score, max_track_score, mean_track_score, min_track_dr = (
-        summarize_nearby_tracks(nearby_tracks, nearby_dR)
-    )
-
-    features = pd.DataFrame({
-        "jet_pt": ak.to_numpy(ak.flatten(jets.pt)),
-        "jet_eta": ak.to_numpy(ak.flatten(jets.eta)),
-        "jet_timing": ak.to_numpy(ak.flatten(jets.timing)),
-        "jet_width": ak.to_numpy(ak.flatten(jets.width)),
-        "jet_emf": ak.to_numpy(ak.flatten(jets.emf)),
-        "n_tracks": ak.to_numpy(ak.flatten(n_tracks)),
-        "min_track_score": ak.to_numpy(ak.flatten(min_track_score)),
-        "max_track_score": ak.to_numpy(ak.flatten(max_track_score)),
-        "mean_track_score": ak.to_numpy(ak.flatten(mean_track_score)),
-        "min_track_dr": ak.to_numpy(ak.flatten(min_track_dr)),
-    })[FEATURES]
+    columns = {
+        **{f"jet_{key}": jets[key] for key in ("pt", "eta", "timing", "width", "emf")},
+        **track_features(nearby_tracks.score, nearby_dR),
+    }
+    features = pd.DataFrame({name: ak.to_numpy(ak.flatten(columns[name])) for name in FEATURES})
 
     bdt_scores_flat = veto_bdt.predict(xgb.DMatrix(features))
     sample["bdt_score"] = ak.unflatten(bdt_scores_flat, ak.num(jets.pt))

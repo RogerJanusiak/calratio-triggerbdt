@@ -1,10 +1,9 @@
-import html
 from pathlib import Path
 
 import numpy as np
 from matplotlib.figure import Figure
 
-from core.report import HTML_STYLE, build_prebinned_background_pt_figure, figure_to_data_uri
+from core.report import build_prebinned_background_pt_figure, write_report
 from results.utils import colors
 
 
@@ -98,48 +97,4 @@ def build_summary_rows(scan: dict) -> list[tuple[str, str]]:
 
 
 def render_report(summary_rows: list[tuple[str, str]], figures: dict[str, Figure], report_path: Path) -> None:
-    rows_html = "\n".join(
-        f"      <tr><td>{html.escape(key)}</td><td>{html.escape(value)}</td></tr>" for key, value in summary_rows
-    )
-    plots_html = "\n".join(
-        f'      <figure><img src="{figure_to_data_uri(fig)}" alt="{html.escape(name)}">'
-        f"<figcaption>{html.escape(name)}</figcaption></figure>"
-        for name, fig in figures.items()
-    )
-
-    document = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Veto BDT results report</title>
-<style>{HTML_STYLE}</style>
-</head>
-<body>
-<div class="navbar">CalRatio BDT <span class="sub">results</span></div>
-<div class="hero">
-  <div class="wrap">
-    <h1>Veto BDT results report</h1>
-  </div>
-</div>
-<main>
-  <div class="wrap">
-    <section class="card">
-      <h2>Summary</h2>
-      <table>
-{rows_html}
-      </table>
-    </section>
-    <div class="card">
-      <h2>Plots</h2>
-      <div class="plots">
-{plots_html}
-      </div>
-    </div>
-  </div>
-</main>
-</body>
-</html>
-"""
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(document, encoding="utf-8")
+    write_report(report_path, "results", "Veto BDT results report", summary_rows, figures)

@@ -1,42 +1,16 @@
-"""
-Diagnostic figures and the self-contained HTML report for `rjbdt train`.
-
-Mirrors fetch/check.py's approach: every plot is built as an in-memory
-matplotlib Figure and inlined into one HTML file as a base64 PNG (see
-fetch.check.figure_to_data_uri), so the report has no sidecar image
-directory and can be copied or shared on its own.
-
-Four plots, the standard set for judging whether a training run converged
-sensibly rather than overfitting or learning nothing:
-
-- eval-metric curve (train vs val per boosting round) - convergence/overfitting
-- score distribution, split by signal/background and train/val - the
-  classic overtraining check (a class's train and val histograms visibly
-  diverging means the model memorized training rows rather than learning a
-  generalizable boundary)
-- ROC-style curve (signal efficiency vs background acceptance on the held-out
-  val split) - discrimination power, the plain-ML analogue of the
-  trigger-emulation scan in calratioemulation's test_veto_bdt.ipynb, computed
-  directly from val scores rather than needing that notebook's event-level
-  trigger machinery
-- feature importance - sanity check on what the model actually learned
-"""
-
-import html
 from pathlib import Path
 
 import numpy as np
 import xgboost as xgb
 from matplotlib.figure import Figure
 
-from core.report import HTML_STYLE, figure_to_data_uri
+from core.report import write_report
 
 SIGNAL_COLOR = "#DD8452"
 BACKGROUND_COLOR = "#4C72B0"
 
 
 def build_auc_curve_figure(evals_result: dict, metric: str) -> Figure:
-    """Train vs val eval-metric per boosting round."""
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(6, 4.2))
@@ -55,8 +29,6 @@ def build_score_distribution_figure(
     y_val: np.ndarray,
     val_scores: np.ndarray,
 ) -> Figure:
-    """Model score, split by signal/background (color) and train/val (filled
-    vs. outline) - the standard overtraining check."""
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(6, 4.2))
@@ -88,11 +60,9 @@ def build_score_distribution_figure(
 def weighted_roc_curve(
     y_true: np.ndarray, scores: np.ndarray, weights: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, float]:
-    """Weighted signal-efficiency vs. background-acceptance curve, scanning
-    every observed score as a threshold. Returns (background_acceptance,
-    signal_efficiency, auc)."""
+    """Return background acceptance, signal efficiency, and weighted AUC."""
     is_signal = y_true.astype(bool)
-    order = np.argsort(-scores, kind="stable")  # highest (most signal-like) score first
+    order = np.argsort(-scores, kind="stable")
     sorted_is_signal = is_signal[order]
     sorted_weights = weights[order]
 
@@ -145,79 +115,10 @@ def build_feature_importance_figure(model: xgb.Booster) -> Figure:
     return fig
 
 
-_REPORT_EXTRA_STYLE = """
-  pre.log {
-    background: var(--surface-alt);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 1rem 1.25rem;
-    max-height: 32rem;
-    overflow: auto;
-    font-size: 0.82rem;
-    line-height: 1.45;
-    white-space: pre-wrap;
-    word-break: break-word;
-    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
-                 "Liberation Mono", monospace;
-  }
-"""
-
-
 def render_training_report(
     log_text: str,
     summary_rows: list[tuple[str, str]],
     figures: dict[str, Figure],
     report_path: Path,
 ) -> None:
-    """Write the self-contained training report: a summary table, the
-    diagnostic plots, then the full captured training log."""
-    rows_html = "\n".join(
-        f"      <tr><td>{html.escape(key)}</td><td>{html.escape(value)}</td></tr>"
-        for key, value in summary_rows
-    )
-    plots_html = "\n".join(
-        f'      <figure><img src="{figure_to_data_uri(fig)}" alt="{html.escape(name)}">'
-        f"<figcaption>{html.escape(name)}</figcaption></figure>"
-        for name, fig in figures.items()
-    )
-
-    document = f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Training report</title>
-<style>{HTML_STYLE}{_REPORT_EXTRA_STYLE}</style>
-</head>
-<body>
-<div class="navbar">CalRatio BDT <span class="sub">train</span></div>
-<div class="hero">
-  <div class="wrap">
-    <h1>Training report</h1>
-  </div>
-</div>
-<main>
-  <div class="wrap">
-    <section class="card">
-      <h2>Summary</h2>
-      <table>
-{rows_html}
-      </table>
-    </section>
-    <div class="card">
-      <h2>Diagnostic plots</h2>
-      <div class="plots">
-{plots_html}
-      </div>
-    </div>
-    <section class="card">
-      <h2>Training log</h2>
-      <pre class="log">{html.escape(log_text)}</pre>
-    </section>
-  </div>
-</main>
-</body>
-</html>
-"""
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(document, encoding="utf-8")
+    write_report(report_path, "train", "Training report", summary_rows, figures, log_text=log_text)

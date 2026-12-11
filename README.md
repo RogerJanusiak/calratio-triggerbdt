@@ -1,18 +1,15 @@
 # CalRatio BDT
 
-This repo brings together all the code used to fetch, check, and train the CalRatio BDT, in one installable package spanning two sub-packages, `fetch` and `train`:
+The `rjbdt` CLI fetches training data, trains the per-jet veto BDT, scores held-out events, and combines the reports.
 
-- `config.py` - YAML config loading, the `FetchConfig`/`DatasetInfo` dataclasses, and dataset planning
-- `query.py` - builds and submits the ServiceX query (`build_query`, `build_sample`, `deliver_all`)
-- `driver.py` - reads ServiceX's delivered files and drives one dataset's fetch (`iter_chunks`, `run_fetch`)
-- `processing.py` - turns a raw chunk into training rows (jet/track selection, signal labeling, CalRatio cut)
-- `weighting.py` - `cross_section_weight`, the background JZ-slice normalization formula shared by `check.py`'s report plots and `train/training.py`'s BDT weighting
-- `fetch.py` - the `rjbdt fetch` CLI command
-- `check.py` - `write_check_report`, called automatically by `rjbdt fetch` once it's done fetching (not its own CLI command)
-- `train/train.py` - the `rjbdt train` CLI command
-- `train/training.py` - trains the jet-level veto BDT on `rjbdt fetch`'s output (see [train/README.md](train/README.md))
-
-Both are subcommands of one unified `rjbdt` entry point (see `rjbdt.py`), installed by `pip install -e`.
+| Analysis step | Where to read the code |
+| --- | --- |
+| Input containers, datasets, cuts and units | [core/config.py](core/config.py), [core/samples.yaml](core/samples.yaml) |
+| Events and objects requested from ServiceX | [fetch/query.py](fetch/query.py) for training, [results/queries.py](results/queries.py) for evaluation |
+| CalRatio cut, LLP matching and track features | [core/processing.py](core/processing.py) |
+| Jet labels, training weights and train/validation split | [fetch/processing.py](fetch/processing.py), [train/training.py](train/training.py) |
+| Current trigger and BDT decisions | [results/base_emulation.py](results/base_emulation.py), [results/veto_emulation.py](results/veto_emulation.py) |
+| Event counts and JZ normalization | `_score_file` and `_combine_datasets` in [results/scan.py](results/scan.py), [core/weighting.py](core/weighting.py) |
 
 ## Setup
 
@@ -78,7 +75,7 @@ Each file's contribution is written to `--checkpoint-dir` (default `results_chec
 
 Pass `--no-resume` to rescore everything (still writing checkpoints), or delete the directory. Changing the score cuts or the veto model makes existing checkpoints meaningless, so a manifest of those inputs is verified on resume and a mismatch is refused rather than silently mixed.
 
-Before scoring starts, a `[3/5] Load previous calculations` step checks `--checkpoint-dir` against the datasets ServiceX delivered and reports what it found - `No previous calculations found - running all calculations` on a fresh run, or `Resuming: N file(s) already scored, M left across K dataset(s)` on a rerun - with a progress bar while it works out which files those are, before any worker is created.
+The results command prints how many files were restored or need scoring, then reports each completed dataset.
 
 ## `rjbdt pages` - combine the reports into one file
 

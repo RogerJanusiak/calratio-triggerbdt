@@ -1,23 +1,12 @@
-import logging
 from pathlib import Path
 from typing import Optional
 
 import typer
 
+from core.cli import set_logging
 from core.config import DEFAULT_CONFIG_FILE, DEFAULT_OUTPUT_DIR, DEFAULT_VETO_MODEL_PATH
 
 app = typer.Typer()
-
-
-def set_logging(verbosity: int) -> None:
-    level = (
-        logging.WARNING
-        if verbosity == 0
-        else logging.INFO if verbosity == 1 else logging.DEBUG
-    )
-    logging.basicConfig(level=level, force=True)
-    for h in logging.getLogger().handlers:
-        h.setLevel(level)
 
 
 @app.command()
