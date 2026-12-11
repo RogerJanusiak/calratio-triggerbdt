@@ -14,6 +14,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402 - backend must be set before this import
 from matplotlib.figure import Figure  # noqa: E402
 
+from rich.progress import Progress
+
 from core.report import SAMPLE_PICKER_SCRIPT, HTML_STYLE, build_background_pt_figure, figure_to_data_uri  # noqa: E402
 from core.weighting import (  # noqa: E402
     cross_section_weight,
@@ -379,49 +381,57 @@ def render_html_report(
     options = ['    <option value="all">All datasets</option>']
     panels: list[str] = []
 
-    aggregate_figures = render_signal_vs_background_figures(aggregate_rows, background_xsec, luminosity_fb)
-    background_pt_figure = render_background_pt_figure(aggregate_rows, background_xsec, luminosity_fb)
-    if background_pt_figure is not None:
-        aggregate_figures["background leading truth jet_pt"] = background_pt_figure
-    panels.append(_panel_html("all", "All datasets", aggregate_summary, aggregate_figures))
+    with Progress() as progress:
+        task = progress.add_task("Plotting all datasets", total=2 + len(dataset_summaries))
+        aggregate_figures = render_signal_vs_background_figures(aggregate_rows, background_xsec, luminosity_fb)
+        background_pt_figure = render_background_pt_figure(aggregate_rows, background_xsec, luminosity_fb)
+        if background_pt_figure is not None:
+            aggregate_figures["background leading truth jet_pt"] = background_pt_figure
+        panels.append(_panel_html("all", "All datasets", aggregate_summary, aggregate_figures))
 
-    failed_calratio_mask = (
-        ~ak.to_numpy(aggregate_rows["passes_calratio"]).astype(bool)
-        if len(aggregate_rows) > 0
-        else np.array([], dtype=bool)
-    )
-    failed_calratio_rows = aggregate_rows[failed_calratio_mask] if len(aggregate_rows) > 0 else aggregate_rows
-    failed_calratio_summary = _cut_region_summary(
-        failed_calratio_rows, "CalRatio cut region (failed)"
-    )
-    failed_calratio_figures = render_signal_vs_background_figures(
-        failed_calratio_rows, background_xsec, luminosity_fb
-    )
-    options.append(
-        '    <option value="cut_region_calratio">CalRatio cut region (failed)</option>'
-    )
-    panels.append(
-        _panel_html(
-            "cut_region_calratio",
-            "CalRatio cut region (failed jets)",
-            failed_calratio_summary,
-            failed_calratio_figures,
+        progress.advance(task)
+        progress.update(task, description="Plotting CalRatio cut region")
+        failed_calratio_mask = (
+            ~ak.to_numpy(aggregate_rows["passes_calratio"]).astype(bool)
+            if len(aggregate_rows) > 0
+            else np.array([], dtype=bool)
         )
-    )
-
-    for i, (summary, rows) in enumerate(zip(dataset_summaries, dataset_rows)):
-        if summary.is_signal:
-            figures = render_dataset_vs_background_figures(
-                rows, summary.label, background_rows, background_xsec, luminosity_fb
-            )
-        else:
-            figures = render_dataset_figures(rows, summary.label, "#4C72B0")
-        key = f"ds-{i}"
-        kind = "signal" if summary.is_signal else "background"
+        failed_calratio_rows = aggregate_rows[failed_calratio_mask] if len(aggregate_rows) > 0 else aggregate_rows
+        failed_calratio_summary = _cut_region_summary(
+            failed_calratio_rows, "CalRatio cut region (failed)"
+        )
+        failed_calratio_figures = render_signal_vs_background_figures(
+            failed_calratio_rows, background_xsec, luminosity_fb
+        )
         options.append(
-            f'    <option value="{key}">{html.escape(summary.label)} ({kind})</option>'
+            '    <option value="cut_region_calratio">CalRatio cut region (failed)</option>'
         )
-        panels.append(_panel_html(key, summary.label, summary, figures, kind))
+        panels.append(
+            _panel_html(
+                "cut_region_calratio",
+                "CalRatio cut region (failed jets)",
+                failed_calratio_summary,
+                failed_calratio_figures,
+            )
+        )
+
+        progress.advance(task)
+
+        for i, (summary, rows) in enumerate(zip(dataset_summaries, dataset_rows)):
+            progress.update(task, description=f"Plotting {summary.label}")
+            if summary.is_signal:
+                figures = render_dataset_vs_background_figures(
+                    rows, summary.label, background_rows, background_xsec, luminosity_fb
+                )
+            else:
+                figures = render_dataset_figures(rows, summary.label, "#4C72B0")
+            key = f"ds-{i}"
+            kind = "signal" if summary.is_signal else "background"
+            options.append(
+                f'    <option value="{key}">{html.escape(summary.label)} ({kind})</option>'
+            )
+            panels.append(_panel_html(key, summary.label, summary, figures, kind))
+            progress.advance(task)
 
     n_warnings = sum(len(s.warnings) for s in dataset_summaries)
     warning_note = (

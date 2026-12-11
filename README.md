@@ -80,7 +80,7 @@ Each file's contribution is written to `--checkpoint-dir` (default `results_chec
 
 Pass `--no-resume` to rescore everything (still writing checkpoints), or delete the directory. Changing the score cuts or the veto model makes existing checkpoints meaningless, so a manifest of those inputs is verified on resume and a mismatch is refused rather than silently mixed.
 
-The results command prints how many files were restored or need scoring, then reports each completed dataset.
+The results command shows progress while checking checkpoints and scoring files. Restored files count toward the total. Interactive runs show active datasets and worker counts, and redirected logs record each completed dataset.
 
 ## `rjbdt pages` - combine the reports into one file
 
