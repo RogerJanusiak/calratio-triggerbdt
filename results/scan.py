@@ -201,7 +201,7 @@ def run_scan(
     config: FetchConfig,
     score_cuts: np.ndarray,
     delivered: dict,
-    all_events: bool = False,
+    all_events: bool = True,
     on_dataset=None,
     on_file_progress=None,
     on_worker_activity=None,

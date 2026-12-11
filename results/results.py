@@ -33,11 +33,11 @@ def results(
     ),
     num_files_multiplier: int = typer.Option(
         3, "--num-files-multiplier",
-        help="Multiply the configured file limits for the held-out scan.",
+        help="Multiply the configured file limits when using --limited-events.",
     ),
     all_events: bool = typer.Option(
-        False, "--all-events",
-        help="Score every selected event outside the training event list.",
+        True, "--all-events/--limited-events",
+        help="Score all held-out events (default), or up to 10,000 per dataset with --limited-events.",
     ),
     report_path: Path = typer.Option(
         Path("results_report.html"), "--report-path", "-r",
@@ -51,8 +51,8 @@ def results(
         None, "--workers", "-j",
         help="Parallel worker processes for scoring files (defaults to one per CPU core)",
     ),
-    checkpoint_dir: Path = typer.Option(
-        Path("results_checkpoints_by_id"), "--checkpoint-dir",
+    checkpoint_dir: Optional[Path] = typer.Option(
+        None, "--checkpoint-dir",
         help="Directory for per-file scoring checkpoints.",
     ),
     resume: bool = typer.Option(
@@ -92,6 +92,8 @@ def results(
     select_input_format(config, daod)
     if training_dir is not None:
         config.output_dir = training_dir
+    if checkpoint_dir is None:
+        checkpoint_dir = Path("results_checkpoints_all_by_id" if all_events else "results_checkpoints_by_id")
     if all_events:
         config = replace(config, num_files=None, num_files_overrides={})
     else:

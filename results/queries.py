@@ -227,7 +227,7 @@ def background_preselection_efficiencies(config: FetchConfig, datasets: list[str
     return efficiencies
 
 
-def iter_data(config: FetchConfig, all_events: bool = False, on_dataset=None):
+def iter_data(config: FetchConfig, all_events: bool = True, on_dataset=None):
     results = deliver_all(build_samples(config), config)
     from results.split import heldout_files, selected_batches
 

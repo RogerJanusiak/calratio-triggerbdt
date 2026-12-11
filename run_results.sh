@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run `rjbdt results --all-events` on 16 cores in the background (nohup), so it
+# Run `rjbdt results` on 16 cores in the background (nohup), so it
 # survives a closed/timed-out browser tab. Run this ON the Jupyter lab instance
 # or on the login node (it uses the repo's .venv there).
 #
@@ -10,6 +10,7 @@
 #
 # Extra args after `start` are passed through to rjbdt results, e.g.
 #   bash run_results.sh start --no-resume
+#   bash run_results.sh start --limited-events
 #   bash run_results.sh start --daod
 #
 # Environment overrides: WORKERS (default 16; use fewer on the shared login node),
@@ -47,10 +48,10 @@ start)
     # *_NUM_THREADS=1: one thread per worker, so N workers use N cores total.
     export MPLBACKEND=Agg OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
     {
-        echo "=== started $(date) : rjbdt results --all-events --workers $WORKERS $* ==="
+        echo "=== started $(date) : rjbdt results --workers $WORKERS $* ==="
     } >> "$LOG"
     # setsid + nohup: detached from the kernel/terminal, immune to SIGHUP.
-    setsid nohup "$RJBDT" results --all-events --workers "$WORKERS" -v "$@" \
+    setsid nohup "$RJBDT" results --workers "$WORKERS" -v "$@" \
         >> "$LOG" 2>&1 < /dev/null &
     echo $! > "$PIDFILE"
     echo "Started (PID $(cat "$PIDFILE")). Log: $LOG"
@@ -64,7 +65,11 @@ status)
     else
         echo "Not running."
     fi
-    echo "Checkpoints scored so far: $(find "$REPO/results_checkpoints_by_id" -type f 2>/dev/null | wc -l)"
+    for dir in results_checkpoints_all_by_id results_checkpoints_by_id; do
+        if [ -d "$dir" ]; then
+            echo "$dir: $(find "$dir" -name '*.npz' | wc -l) checkpoint files"
+        fi
+    done
     if [ -f "$LOG" ]; then
         echo
         echo "--- last progress lines ---"
