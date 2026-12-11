@@ -119,6 +119,9 @@ class FetchConfig:
     luminosity_fb: float = 1.0
     background_xsec: dict[int, dict] = field(default_factory=dict)
 
+    # Optional measured efficiencies for the results AOD preselection, by DID.
+    results_preselection_efficiencies: dict[str, float] = field(default_factory=dict)
+
     track_model: Path = DEFAULT_MODEL_PATH
     ignore_cache: bool = False
     skip_existing: bool = True

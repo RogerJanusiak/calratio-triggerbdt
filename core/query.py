@@ -45,9 +45,11 @@ def _defer_transform_errors():
             logger.handle(record)
 
 
-def deliver_all(samples: list[Sample], config: FetchConfig) -> dict:
+def deliver_all(
+    samples: list[Sample], config: FetchConfig, *, fail_if_incomplete: bool = False, progress_bar="compact"
+) -> dict:
     """Submit every dataset's Sample to ServiceX concurrently and return the
-    delivered results, keyed by sample name. A dataset where some files fail in
+    delivered results, keyed by sample name. By default, a dataset where some files fail in
     ServiceX is delivered with the files that did transform rather than
     aborting the run."""
     spec = ServiceXSpec(Sample=samples)
@@ -56,7 +58,7 @@ def deliver_all(samples: list[Sample], config: FetchConfig) -> dict:
             sample.IgnoreLocalCache = True
 
     with _defer_transform_errors():
-        result = deliver(spec, progress_bar="compact", fail_if_incomplete=False)
+        result = deliver(spec, progress_bar=progress_bar, fail_if_incomplete=fail_if_incomplete)
     if not result:
         raise ValueError("No results downloaded from ServiceX!")
     return result

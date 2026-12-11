@@ -287,3 +287,37 @@ def test_on_plan_reports_how_many_files_were_resumed(tmp_path):
         )
 
     assert seen == {"total_files": 1, "total_datasets": 1, "resumed": 1}
+
+
+def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
+    from results import checkpoint
+    from results.scan import JET_PT_BINS
+
+    datasets = ["mc.801166.JZ1.deriv", "mc.801167.JZ2.deriv"]
+    config = FetchConfig(
+        background=datasets,
+        background_xsec={
+            801166: {"cross_section_pb": 100., "filter_efficiency": 1.},
+            801167: {"cross_section_pb": 1., "filter_efficiency": 1.},
+        },
+        results_preselection_efficiencies=dict(zip(datasets, [0.001, 0.1])),
+    )
+    delivered = {}
+    for index, dataset in enumerate(datasets, 1):
+        name = f"000{index}_JZ{index}"
+        delivered[name] = ["cached.root"]
+        counter = WeightedCounter()
+        counter.add(np.ones(100), [np.arange(100) < (1 if index == 1 else 10)])
+        checkpoint.write(tmp_path, name, dataset, "cached.root", {
+            "is_signal": False, "raw_sum_of_weights": 100.,
+            "trigger_counter": counter, "veto_counter": counter,
+            "jet_pt_sum_w": np.zeros(len(JET_PT_BINS) - 1),
+            "jet_pt_sum_w_sq": np.zeros(len(JET_PT_BINS) - 1),
+        })
+    with patch("results.queries.iter_windowed_files", return_value=[(1, "cached.root", 0, 1)]), \
+         patch("results.queries.deliver_all") as deliver:
+        scan = run_scan(config, np.array([0.5]), delivered, checkpoint_dir=tmp_path)
+    deliver.assert_not_called()
+    for key in ("current_trigger_background", "veto_background"):
+        assert scan[key].efficiency()[0][0] == pytest.approx(11 / 200)
+        assert scan[key].fired_weight[0] / scan["inclusive_background_yield"] == pytest.approx(11 / 101000)

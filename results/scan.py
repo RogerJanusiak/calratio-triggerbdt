@@ -253,6 +253,8 @@ def run_scan(
     veto_background = WeightedCounter(len(score_cuts))
     background_jet_pt: dict[str, list] = {}
 
+    inclusive_background_yield = 0.0
+
     results_map = delivered
 
     if checkpoint_dir is not None:
@@ -275,7 +277,7 @@ def run_scan(
         """Every file of this dataset is in - apply the deferred
         normalization and fold it into the run totals."""
         nonlocal current_trigger_signal, current_trigger_background
-        nonlocal veto_signal, veto_background
+        nonlocal veto_signal, veto_background, inclusive_background_yield
 
         dataset, is_signal = dataset_info[name]
         info = parse_dataset(dataset, is_signal)
@@ -284,6 +286,14 @@ def run_scan(
             is_signal, info.dsid, p["raw_sum_of_weights"],
             config.background_xsec, config.luminosity_fb,
         )
+        if not is_signal:
+            selected_weight = p["raw_sum_of_weights"]
+            if selected_weight <= 0:
+                raise ValueError(f"No positive scored background weight for {dataset}")
+            inclusive_background_yield += scale * selected_weight
+            if efficiencies[dataset] == 0:
+                raise ValueError(f"Zero preselection efficiency for {dataset} with selected events")
+            scale *= efficiencies[dataset]
         p["trigger_counter"].total_weight *= scale
         p["trigger_counter"].total_weight_sq *= scale**2
         p["trigger_counter"].fired_weight *= scale
@@ -357,6 +367,9 @@ def run_scan(
         if on_resume_progress is not None:
             on_resume_progress(i, total_datasets)
 
+    scored_background = [dataset for dataset, is_signal in dataset_info.values() if not is_signal]
+    efficiencies = queries.background_preselection_efficiencies(config, scored_background)
+
     if max_workers is None:
         max_workers = _available_cpus()
 
@@ -402,4 +415,7 @@ def run_scan(
         "veto_signal": veto_signal,
         "veto_background": veto_background,
         "background_jet_pt": background_jet_pt,
+        "inclusive_background_yield": inclusive_background_yield,
+        "preselection_trigger": config.active_trigger,
+        "preselection_efficiencies": efficiencies,
     }

@@ -182,6 +182,56 @@ def build_samples(config: FetchConfig) -> list[Sample]:
     return samples
 
 
+def background_preselection_efficiencies(config: FetchConfig, datasets: list[str]) -> dict[str, float]:
+    """Estimate P(seed and matched jet >= 30 GeV) before the held-out row cut.
+
+    Existing scoring deliveries omit rejected events. Keep their query/cache
+    intact and request only the two scalars needed for missing efficiencies.
+    """
+    trigger = config.active_trigger
+    if not trigger:
+        return dict.fromkeys(datasets, 1.0)
+
+    efficiencies = {}
+    missing = []
+    jet_container = config.containers.jets
+    for index, dataset in enumerate(config.background):
+        if dataset not in datasets:
+            continue
+        if dataset in config.results_preselection_efficiencies:
+            efficiencies[dataset] = float(config.results_preselection_efficiencies[dataset])
+            continue
+        query = FuncADLQueryPHYS().Select(lambda e: {
+            "weight": e.EventInfo("EventInfo").mcEventWeight(0),
+            "passed": e.Jets(jet_container, calibrate=False)
+                .Where(lambda j: j.pt() / 1000.0 >= MIN_JET_PT_GEV)
+                .Where(lambda j: tdt_jet_passed(trigger, j, jet_container)).Count() > 0,
+        })
+        sample = Sample(Name=f"preselection_{index}", Dataset=servicex_dataset(dataset, config), Query=query)
+        missing.append((dataset, sample))
+
+    if missing:
+        print(f"Measuring preselection efficiency for {len(missing)} background dataset(s) with ServiceX")
+        delivered = deliver_all([s for _, s in missing], config, fail_if_incomplete=True, progress_bar="none")
+        for dataset, sample in missing:
+            total = selected = 0.0
+            for file in delivered[sample.Name]:
+                with uproot.open(file) as handle:
+                    tree = handle["atlas_xaod_tree"]
+                    for batch in tree.iterate(["weight", "passed"], library="np"):
+                        weights = batch["weight"]
+                        total += weights.sum(dtype=np.float64)
+                        selected += weights[batch["passed"].astype(bool)].sum(dtype=np.float64)
+            if total <= 0:
+                raise ValueError(f"No positive preselection denominator for {dataset}")
+            efficiencies[dataset] = selected / total
+
+    for dataset, efficiency in efficiencies.items():
+        if not 0 <= efficiency <= 1:
+            raise ValueError(f"Invalid weighted preselection efficiency {efficiency} for {dataset}")
+    return efficiencies
+
+
 def held_out_read_config(config: FetchConfig, all_events: bool) -> FetchConfig:
     """FetchConfig to read files under: uncapped for --all-events, capped at
     TEST_EVENT_STOP otherwise, so file reads stop once the window is filled."""

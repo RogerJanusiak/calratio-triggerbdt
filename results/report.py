@@ -49,7 +49,7 @@ def build_roc_figure(scan: dict, score_cuts: np.ndarray) -> Figure:
     )
 
     plt.xlim(0, 0.001000)
-    ax.set_xlabel("Background acceptance")
+    ax.set_xlabel("Background acceptance after preselection" if scan.get("preselection_trigger") else "Background acceptance")
     ax.set_ylabel("Signal efficiency")
     ax.set_title("Veto BDT ROC (held-out data)")
     ax.grid(alpha=0.3)
@@ -76,9 +76,9 @@ def build_summary_rows(scan: dict) -> list[tuple[str, str]]:
         "current_trigger_background"
     ].efficiency()
 
-    return [
+    rows = [
         (
-            "Current trigger background acceptance",
+            "Current trigger background acceptance after preselection" if scan.get("preselection_trigger") else "Current trigger background acceptance",
             f"{current_trigger_background_acceptance[0]:.4%} +/- {current_trigger_background_acceptance_error[0]:.4%}",
         ),
         (
@@ -86,6 +86,15 @@ def build_summary_rows(scan: dict) -> list[tuple[str, str]]:
             f"{current_trigger_signal_efficiency[0]:.4%} +/- {current_trigger_signal_efficiency_error[0]:.4%}",
         ),
     ]
+    if scan.get("preselection_trigger") and scan["inclusive_background_yield"] > 0:
+        full_acceptance = scan["current_trigger_background"].fired_weight[0] / scan["inclusive_background_yield"]
+        rows.extend([
+            ("Background preselection", f'{scan["preselection_trigger"]}, matched jet pT ≥ 30 GeV'),
+            ("Background acceptance including preselection (scored datasets)", f"{full_acceptance:.4%}"),
+        ])
+        rows.extend((f"Preselection efficiency for {did}", f"{efficiency:.9g}")
+                    for did, efficiency in scan["preselection_efficiencies"].items())
+    return rows
 
 
 def render_report(summary_rows: list[tuple[str, str]], figures: dict[str, Figure], report_path: Path) -> None:
