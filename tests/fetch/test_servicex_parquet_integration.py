@@ -13,9 +13,7 @@ logic (which is already covered by tests/fetch/test_processing.py).
 
 Needs live ServiceX credentials (a `.servicex`/`servicex.yaml` found by
 walking up from cwd - see servicex.Configuration.read()). Skipped
-automatically when none are found. In CI, `.gitlab-ci.yml`'s before_script
-writes one from the SERVICEX_TOKEN/SERVICEX_ENDPOINT CI/CD variables - see
-the README's Testing section.
+automatically when none are found. CI runs the offline suite.
 """
 
 from pathlib import Path
@@ -49,8 +47,6 @@ TINY_TRACK_MODEL_PATH = Path(__file__).parent / "fixtures" / "tiny_track_model.j
 # directly against the raw ServiceX output.
 COMPARE_FIELDS = ["jet_pt", "jet_eta", "jet_phi", "jet_timing", "jet_width", "jet_emf"]
 
-# Fixed (non-tmp_path) location so `.gitlab-ci.yml` can publish it as a CI
-# artifact - see the "test-output/" entry in .gitignore.
 PLOT_DIR = Path(__file__).resolve().parents[2] / "test-output" / "servicex_vs_parquet"
 
 KS_P_VALUE_MIN = 0.99  # background is unfiltered, so distributions should be all but identical

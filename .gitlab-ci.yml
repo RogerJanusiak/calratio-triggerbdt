@@ -1,6 +1,14 @@
-# The Docker image that will be used to build your app
-image: alpine:latest
+test:
+  image: python:3.11
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - python -m pip install -e ".[dev]"
+    - python -m pytest -q -m "not servicex"
+
 create-pages:
+  image: alpine:latest
   pages:
     # The folder that contains the files to be exposed at the Page URL
     publish: public
