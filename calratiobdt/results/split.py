@@ -8,9 +8,18 @@ import uproot
 from calratiobdt.core.config import sanitize_for_filename
 
 
+class MissingTrainingMetadata(FileNotFoundError):
+    """The training split cannot be identified for this dataset."""
+
+
 def training_ids(directory: Path, dataset: str) -> set[tuple[int, int]]:
     stem = sanitize_for_filename(dataset)
-    meta = json.loads((directory / f"{stem}_n_events.json").read_text())
+    path = directory / f"{stem}_n_events.json"
+    try:
+        metadata = path.read_text()
+    except FileNotFoundError as exc:
+        raise MissingTrainingMetadata(f"Missing training metadata at {path}") from exc
+    meta = json.loads(metadata)
     if meta["dataset"] != dataset:
         raise ValueError(f"Training metadata does not match {dataset}")
     if "reserved_events" in meta:

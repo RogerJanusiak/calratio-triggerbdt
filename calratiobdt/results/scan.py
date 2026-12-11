@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -14,7 +15,7 @@ from calratiobdt.core.weighting import expected_background_yield
 
 import calratiobdt.results.base_emulation as base_emulation
 import calratiobdt.results.checkpoint as checkpoint
-from calratiobdt.results.split import heldout_files, selected_batches
+from calratiobdt.results.split import MissingTrainingMetadata, heldout_files, selected_batches
 import calratiobdt.results.queries as queries
 import calratiobdt.results.veto_emulation as veto_emulation
 from calratiobdt.results.utils import WeightedCounter
@@ -244,7 +245,12 @@ def run_scan(
         if name not in delivered:
             status[dataset] = "No delivery"
             continue
-        files = list(heldout_files(delivered_files, config.output_dir, dataset, all_events))
+        try:
+            files = list(heldout_files(delivered_files, config.output_dir, dataset, all_events))
+        except MissingTrainingMetadata as exc:
+            logging.getLogger(__name__).warning("Skipping %s. %s", name, exc)
+            status[dataset] = "Skipped due to missing training metadata"
+            continue
         if not files:
             status[dataset] = "No held-out events"
             continue

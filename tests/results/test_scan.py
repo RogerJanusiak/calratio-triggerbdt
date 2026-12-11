@@ -1,10 +1,11 @@
+import json
 from unittest.mock import patch
 
 import awkward as ak
 import numpy as np
 import pytest
 
-from calratiobdt.core.config import FetchConfig
+from calratiobdt.core.config import FetchConfig, sanitize_for_filename
 from calratiobdt.core.weighting import PB_TO_FB
 from calratiobdt.results.scan import _available_cpus, _dataset_weight_scale, _process_file, run_scan
 from calratiobdt.results.utils import WeightedCounter
@@ -214,6 +215,21 @@ def _stub_config(n_datasets: int) -> FetchConfig:
     cfg = FetchConfig()
     cfg.signal = [f"mc.90000{i}.mH1_mS1_ct1.deriv" for i in range(n_datasets)]
     return cfg
+
+
+def test_scan_continues_after_missing_training_metadata(tmp_path):
+    cfg = _stub_config(2)
+    cfg.output_dir = tmp_path
+    first, second = cfg.signal
+
+    metadata = tmp_path / f"{sanitize_for_filename(second)}_n_events.json"
+    metadata.write_text(json.dumps({"dataset": second, "n_events": 0, "reserved_events": []}))
+    delivered = {"0001_mH1_mS1_ct1": ["unused.root"], "0002_mH1_mS1_ct1": []}
+    scan = run_scan(cfg, np.array([0.5]), delivered)
+    assert scan["dataset_status"] == {
+        first: "Skipped due to missing training metadata",
+        second: "No held-out events",
+    }
 
 
 def test_on_resume_progress_ticks_once_per_dataset_in_order():
