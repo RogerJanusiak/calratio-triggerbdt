@@ -173,7 +173,7 @@ def compute_training_weights(
     """Only rows from background datasets get cross-section weights."""
     is_background = (df[LABEL] == 0).to_numpy()
     if "is_signal" in df:
-        is_background &= ~df["is_signal"].astype(bool).to_numpy()
+        is_background = is_background & ~df["is_signal"].astype(bool).to_numpy()
     weight = np.ones(len(df))
     if weight_background and is_background.any():
         background_rows = ak.Array({
