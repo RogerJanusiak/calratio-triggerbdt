@@ -50,9 +50,10 @@ def test_compute_signal_label_true_when_jet_near_llp():
     jets = vector.zip({"pt": ak.Array([[10.0]]), "eta": ak.Array([[0.0]]), "phi": ak.Array([[0.0]])})
     chunk = ak.Array(
         {
-            "llp_pt": [[5.0]],
+            "llp_pt": [[40.0]],
             "llp_eta": [[0.0]],
             "llp_phi": [[0.0]],
+            "llp_Lxy": [[3000.0]],
         }
     )
     config = FetchConfig(llp_jet_delta_r=0.4)
@@ -65,7 +66,7 @@ def test_compute_signal_label_true_when_jet_near_llp():
 
 def test_compute_signal_label_false_when_no_llp_in_event():
     jets = vector.zip({"pt": ak.Array([[10.0]]), "eta": ak.Array([[0.0]]), "phi": ak.Array([[0.0]])})
-    chunk = ak.Array({"llp_pt": [[]], "llp_eta": [[]], "llp_phi": [[]]})
+    chunk = ak.Array({"llp_pt": [[]], "llp_eta": [[]], "llp_phi": [[]], "llp_Lxy": [[]]})
     config = FetchConfig(llp_jet_delta_r=0.4)
     info = make_dataset_info(is_signal=True)
 
@@ -133,7 +134,7 @@ def make_full_chunk(is_signal: bool):
         "track_theta": [[1.5]],
     }
     if is_signal:
-        fields.update(llp_pt=[[40.0]], llp_eta=[[0.0]], llp_phi=[[0.0]])
+        fields.update(llp_pt=[[40.0]], llp_eta=[[0.0]], llp_phi=[[0.0]], llp_Lxy=[[3000.0]])
     return ak.Array(fields)
 
 
@@ -228,3 +229,26 @@ def test_transform_to_training_summarizes_nearby_tracks_per_jet():
     assert rows["min_track_score"].tolist() == rows["max_track_score"].tolist()
     assert rows["min_track_score"].tolist() == rows["mean_track_score"].tolist()
     assert rows["min_track_dr"].tolist() == pytest.approx([rows["track_dr"][0][0], rows["track_dr"][1][0]])
+
+
+def test_compute_signal_label_false_for_llp_outside_lxy_window():
+    jets = vector.zip({"pt": ak.Array([[10.0]]), "eta": ak.Array([[0.0]]), "phi": ak.Array([[0.0]])})
+    chunk = ak.Array(
+        {"llp_pt": [[40.0]], "llp_eta": [[0.0]], "llp_phi": [[0.0]], "llp_Lxy": [[1000.0]]}
+    )
+
+    label = compute_signal_label(chunk, jets, FetchConfig(), make_dataset_info(is_signal=True))
+
+    assert label.tolist() == [[False]]
+
+
+def test_transform_to_training_handles_unknown_dsid_with_an_unsigned_run_number():
+    # ServiceX returns runNumber as uint32, and parse_dataset gives dsid -1 for a DID
+    # with no 6-digit dataset ID (e.g. a user.* output dataset).
+    chunk = make_full_chunk(is_signal=True)
+    chunk = ak.with_field(chunk, ak.values_astype(chunk["runNumber"], "uint32"), "runNumber")
+    info = make_dataset_info(is_signal=True, dsid=-1)
+
+    rows = transform_to_training(chunk, load_tiny_track_model(), make_config(), info, event_offset=0)
+
+    assert set(ak.to_list(rows["dsid"])) == {-1}

@@ -1,52 +1,41 @@
 import awkward as ak
 import numpy as np
-import vector
 import xgboost as xgb
 
 from core.config import DatasetInfo, FetchConfig
 from core.processing import (
     build_jets,
     build_tracks,
+    jets_near_llps,
     leading_truth_jet_pt,
+    llp_fiducial_mask,
     match_tracks_to_jets,
     score_tracks,
-    summarize_nearby_tracks,
+    track_features,
+    passes_calratio,
 )
 
 
 def chunk_weight_sum(chunk) -> float:
-    """Sum one chunk's mcEventWeight, over every processed event."""
     return float(ak.sum(chunk["mcEventWeight"]))
 
 
 def compute_signal_label(chunk, jets, config: FetchConfig, info: DatasetInfo):
-    """Per-jet signal label: True where a jet is within llp_jet_delta_r of an LLP."""
+    """Signal jets must match a fiducial LLP."""
     if not info.is_signal:
-        return jets.pt < 0  # all False, same jagged structure
+        return jets.pt < 0
 
-    llps = vector.zip(
-        {"pt": chunk["llp_pt"], "eta": chunk["llp_eta"], "phi": chunk["llp_phi"]}
-    )
-    llp_pairs = ak.cartesian({"jet": jets, "llp": llps}, axis=1, nested=True)
-    dR_llp = llp_pairs["jet"].deltaR(llp_pairs["llp"])
-    return ak.fill_none(ak.any(dR_llp < config.llp_jet_delta_r, axis=-1), False)
+    return jets_near_llps(chunk, jets, config, llp_fiducial_mask(chunk, config))
 
 
 def compute_calratio_mask(jets, config: FetchConfig):
-    """CalRatio cut: EMFrac<0 kept (NaN ratio, matches online), EMFrac>=1 rejected."""
-    with np.errstate(divide="ignore", invalid="ignore"):
-        log_ratio = np.log10(1.0 / jets.emf - 1.0)
-    return (jets.emf < 1) & (
-        (log_ratio >= config.calratio_log_ratio_cut) | np.isnan(log_ratio)
-    )
+    return passes_calratio(jets.emf, config.calratio_log_ratio_cut)
 
 
 def transform_to_training(
     chunk, model: xgb.Booster, config: FetchConfig, info: DatasetInfo, event_offset: int = 0
 ):
-    """Turn a raw per-event chunk into one row per jet, with kinematics, GEV/
-    CalRatio pass flags, a summary of nearby tracks, and a signal label.
-    Signal datasets keep only LLP-matched jets; background keeps every jet."""
+    """Signal samples keep jets near any LLP; only fiducial matches get label 1."""
     if len(chunk) == 0:
         return ak.Array([])
 
@@ -57,14 +46,15 @@ def transform_to_training(
     track_scores = score_tracks(chunk, model)
     tracks = build_tracks(chunk, track_scores)
     nearby_tracks, nearby_dR = match_tracks_to_jets(jets, tracks, config.track_jet_delta_r)
-    n_tracks, min_track_score, max_track_score, mean_track_score, min_track_dr = (
-        summarize_nearby_tracks(nearby_tracks, nearby_dR)
-    )
+    features = track_features(nearby_tracks.score, nearby_dR)
     is_llp = compute_signal_label(chunk, jets, config, info)
     passes_gev = jets.pt >= config.jet_pt_min
     passes_calratio = compute_calratio_mask(jets, config)
 
-    mask = is_llp if info.is_signal else ~is_llp
+    if info.is_signal:
+        mask = jets_near_llps(chunk, jets, config)
+    else:
+        mask = ~is_llp
 
     def per_jet(arr):
         return ak.flatten(arr[mask], axis=1)
@@ -73,8 +63,7 @@ def transform_to_training(
         return ak.flatten(ak.broadcast_arrays(chunk[name], jets.pt)[0][mask], axis=1)
 
     out = {
-        # provenance
-        "dsid": per_event("runNumber") * 0 + info.dsid,
+        "dsid": ak.values_astype(per_event("runNumber"), np.int64) * 0 + info.dsid,
         "is_signal": per_event("runNumber") * 0 + int(info.is_signal),
         "mH": per_event("runNumber") * 0 + info.mH,
         "mS": per_event("runNumber") * 0 + info.mS,
@@ -85,25 +74,16 @@ def transform_to_training(
         "mcEventWeight": per_event("mcEventWeight"),
         "mu": per_event("mu"),
         "leading_truth_jet_pt": per_event("leading_truth_jet_pt"),
-        # jet kinematics
         "jet_pt": per_jet(jets.pt),
         "jet_eta": per_jet(jets.eta),
         "jet_phi": per_jet(jets.phi),
         "jet_timing": per_jet(jets.timing),
         "jet_width": per_jet(jets.width),
         "jet_emf": per_jet(jets.emf),
-        # trigger cuts, kept (not applied) so they can be filtered on later
         "passes_gev": per_jet(passes_gev),
         "passes_calratio": per_jet(passes_calratio),
-        # target
         "signal": ak.values_astype(per_jet(is_llp), np.int32),
-        # fixed-length per-jet summary of nearby tracks (see summarize_nearby_tracks)
-        "n_tracks": per_jet(n_tracks),
-        "min_track_score": per_jet(min_track_score),
-        "max_track_score": per_jet(max_track_score),
-        "mean_track_score": per_jet(mean_track_score),
-        "min_track_dr": per_jet(min_track_dr),
-        # nearby tracks - jagged, one list per jet
+        **{name: per_jet(values) for name, values in features.items()},
         "track_dr": per_jet(nearby_dR),
         "track_pt": per_jet(nearby_tracks.pt),
         "track_eta": per_jet(nearby_tracks.eta),

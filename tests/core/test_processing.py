@@ -14,7 +14,7 @@ from core.processing import (
     leading_truth_jet_pt,
     match_tracks_to_jets,
     score_tracks,
-    summarize_nearby_tracks,
+    track_features,
 )
 
 TINY_TRACK_MODEL_PATH = Path(__file__).parent.parent / "fetch" / "fixtures" / "tiny_track_model.json"
@@ -162,38 +162,17 @@ def test_match_tracks_to_jets_keeps_only_nearby_tracks_per_jet():
     assert nearby_dR.tolist()[0][0][0] == pytest.approx(0.0707, abs=1e-3)
 
 
-# ------------------------------------------------------------ summarize_nearby_tracks
+def test_track_features_per_jet():
+    scores = ak.Array([[[0.2, 0.8], []]])
+    distances = ak.Array([[[0.1, 0.3], []]])
+    features = track_features(scores, distances)
 
-
-def test_summarize_nearby_tracks_reduces_over_the_track_axis_per_jet():
-    # event with 2 jets: jet0 has 2 nearby tracks, jet1 has none
-    tracks = vector.zip(
-        {"pt": ak.Array([[[1.0, 2.0], []]]), "eta": ak.Array([[[0.0, 0.0], []]]), "phi": ak.Array([[[0.0, 0.0], []]])}
-    )
-    tracks = ak.with_field(tracks, ak.Array([[[0.2, 0.8], []]]), "score")
-    dR = ak.Array([[[0.1, 0.3], []]])
-
-    n_tracks, min_score, max_score, mean_score, min_dr = summarize_nearby_tracks(tracks, dR)
-
-    assert n_tracks.tolist() == [[2, 0]]
-    assert min_score.tolist()[0][0] == pytest.approx(0.2)
-    assert max_score.tolist()[0][0] == pytest.approx(0.8)
-    assert mean_score.tolist()[0][0] == pytest.approx(0.5)
-    assert min_dr.tolist()[0][0] == pytest.approx(0.1)
-
-
-def test_summarize_nearby_tracks_fills_missing_with_nan_for_no_nearby_tracks():
-    tracks = vector.zip({"pt": ak.Array([[[]]]), "eta": ak.Array([[[]]]), "phi": ak.Array([[[]]])})
-    tracks = ak.with_field(tracks, ak.Array([[[]]]), "score")
-    dR = ak.Array([[[]]])
-
-    n_tracks, min_score, max_score, mean_score, min_dr = summarize_nearby_tracks(tracks, dR)
-
-    assert n_tracks.tolist() == [[0]]
-    assert np.isnan(min_score.tolist()[0][0])
-    assert np.isnan(max_score.tolist()[0][0])
-    assert np.isnan(mean_score.tolist()[0][0])
-    assert np.isnan(min_dr.tolist()[0][0])
+    assert features["n_tracks"].tolist() == [[2, 0]]
+    for name, value in (("min_track_score", 0.2), ("max_track_score", 0.8),
+                        ("mean_track_score", 0.5), ("min_track_dr", 0.1)):
+        first, empty = features[name].tolist()[0]
+        assert first == pytest.approx(value)
+        assert np.isnan(empty)
 
 
 # --------------------------------------------------------------------- iter_chunks

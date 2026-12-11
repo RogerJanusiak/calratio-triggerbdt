@@ -1,15 +1,3 @@
-"""
-Clear fetch's output.
-
-Deletes a `rjbdt fetch` run's output files (chunked parquet + their
-_n_events.json sidecars) from a directory - anything else in the directory
-(like a fetch report) is left alone.
-
-Usage:
-    rjbdt fetch clear
-    rjbdt fetch clear /path/to/output_dir --yes
-"""
-
 from pathlib import Path
 
 import typer
@@ -23,9 +11,6 @@ console = Console()
 
 
 def discover_output_files(output_dir: Path) -> list[Path]:
-    """Every file fetch itself writes into output_dir: chunked parquet (matching
-    CHUNK_RE, same as check.discover_dataset_stems) plus their _n_events.json
-    sidecars - not the report or anything else that might be in the directory."""
     chunks = [p for p in output_dir.glob("*.parquet") if CHUNK_RE.match(p.name)]
     sidecars = list(output_dir.glob("*_n_events.json"))
     return sorted(chunks + sidecars)

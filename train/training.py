@@ -1,5 +1,4 @@
 import contextlib
-import glob
 import io
 import logging
 import re
@@ -12,15 +11,13 @@ import numpy as np
 import pandas as pd
 import xgboost as xgb
 
-from core.features import FEATURES, LABEL
+from core.processing import FEATURES, LABEL, track_features
 from core.weighting import cross_section_weight, sum_of_weights_from_fetch_output, with_sum_of_weights
 
 logger = logging.getLogger(__name__)
 
 
 class _Tee(io.TextIOBase):
-    """Writes to every given stream - mirrors stdout into the report's log
-    buffer while still printing live to the terminal."""
 
     def __init__(self, *streams):
         self._streams = streams
@@ -59,7 +56,7 @@ def load_data(
     apply_gev_cut: bool = False,
     apply_calratio_cut: bool = False,
 ) -> pd.DataFrame:
-    files = sorted(glob.glob(str(input_dir / "*.parquet")))
+    files = sorted(input_dir.glob("*.parquet"))
     if not files:
         raise ValueError(f"No parquet files found in {input_dir}")
     logger.info("Reading %d files from %s", len(files), input_dir)
@@ -74,32 +71,11 @@ def load_data(
         data = data[ak.to_numpy(data["passes_calratio"])]
         logger.info("%d jet rows passing CalRatio cut", len(data))
 
-    n_tracks = ak.num(data["track_pileup_score"], axis=1)
-    min_track_score = ak.fill_none(ak.min(data["track_pileup_score"], axis=1), np.nan)
-    max_track_score = ak.fill_none(ak.max(data["track_pileup_score"], axis=1), np.nan)
-    mean_track_score = ak.fill_none(ak.mean(data["track_pileup_score"], axis=1), np.nan)
-    min_track_dr = ak.fill_none(ak.min(data["track_dr"], axis=1), np.nan)
-
-    df = pd.DataFrame(
-        {
-            "event_idx": ak.to_numpy(data["event_idx"]),
-            "dsid": ak.to_numpy(data["dsid"]),
-            "runNumber": ak.to_numpy(data["runNumber"]),
-            "eventNumber": ak.to_numpy(data["eventNumber"]),
-            "jet_pt": ak.to_numpy(data["jet_pt"]),
-            "jet_eta": ak.to_numpy(data["jet_eta"]),
-            "jet_timing": ak.to_numpy(data["jet_timing"]),
-            "jet_width": ak.to_numpy(data["jet_width"]),
-            "jet_emf": ak.to_numpy(data["jet_emf"]),
-            "n_tracks": ak.to_numpy(n_tracks),
-            "min_track_score": ak.to_numpy(min_track_score),
-            "max_track_score": ak.to_numpy(max_track_score),
-            "mean_track_score": ak.to_numpy(mean_track_score),
-            "min_track_dr": ak.to_numpy(min_track_dr),
-            "mcEventWeight": ak.to_numpy(data["mcEventWeight"]),
-            LABEL: ak.to_numpy(data[LABEL]),
-        }
-    )
+    fields = ["event_idx", "dsid", "is_signal", "runNumber", "eventNumber",
+              "jet_pt", "jet_eta", "jet_timing", "jet_width", "jet_emf", "mcEventWeight", LABEL]
+    columns = {name: data[name] for name in fields}
+    columns.update(track_features(data["track_pileup_score"], data["track_dr"]))
+    df = pd.DataFrame({name: ak.to_numpy(values) for name, values in columns.items()})
 
     logger.info("Class counts:\n%s", df[LABEL].value_counts())
 
@@ -117,16 +93,13 @@ def train(
     luminosity_fb: float = 1.0,
     weight_background: bool = False,
 ) -> xgb.Booster:
-    """Train the veto BDT. If `report_path` is set, also writes a
-    self-contained HTML report with the training log, a summary table, and
-    the standard diagnostic plots."""
     log_buffer = io.StringIO()
     log_handler = logging.StreamHandler(log_buffer)
     log_handler.setFormatter(logging.Formatter("%(message)s"))
     log_handler.setLevel(logging.INFO)
     logger.addHandler(log_handler)
     previous_level = logger.level
-    logger.setLevel(logging.INFO)  # capture INFO for the report regardless of the CLI's -v setting
+    logger.setLevel(logging.INFO)
 
     try:
         with contextlib.redirect_stdout(_Tee(sys.stdout, log_buffer)):
@@ -180,9 +153,6 @@ def train(
                 ("Val ROC AUC (background acceptance vs signal efficiency)", f"{auc:.6g}"),
                 ("Model output", str(output_model)),
             ]
-            # render_training_report (via figure_to_data_uri) closes every
-            # figure once it's embedded - do this after plot_dir's own
-            # savefig calls above, which need the figures still open.
             render_training_report(log_buffer.getvalue(), summary_rows, figures, report_path)
             logger.info("Training report written to %s", report_path)
         elif plot_dir is not None:
@@ -200,10 +170,10 @@ def compute_training_weights(
     luminosity_fb: float = 1.0,
     weight_background: bool = True,
 ) -> np.ndarray:
-    """Per-row training weight: signal flat at 1.0, background via
-    cross_section_weight unless `weight_background` is False, in which case
-    background is also flat at 1.0."""
+    """Only rows from background datasets get cross-section weights."""
     is_background = (df[LABEL] == 0).to_numpy()
+    if "is_signal" in df:
+        is_background = is_background & ~df["is_signal"].astype(bool).to_numpy()
     weight = np.ones(len(df))
     if weight_background and is_background.any():
         background_rows = ak.Array({
@@ -223,8 +193,6 @@ def _run_training(
     luminosity_fb: float = 1.0,
     weight_background: bool = False,
 ) -> tuple[xgb.Booster, dict]:
-    """The actual training run: everything `train()` needs to save the model
-    and build the report."""
     df = load_data(input_dir, apply_gev_cut=apply_gev_cut, apply_calratio_cut=apply_calratio_cut)
     background_xsec = with_sum_of_weights(background_xsec, sum_of_weights_from_fetch_output(input_dir))
 
@@ -235,7 +203,6 @@ def _run_training(
         df, background_xsec, luminosity_fb, weight_background=True
     )
 
-    # Remove negative event weights
     n_before = len(df)
     df = df[(df["weight"] > 0) & (df["eval_weight"] > 0)]
     if len(df) < n_before:
@@ -244,16 +211,13 @@ def _run_training(
             "weight > 0)", n_before - len(df), n_before,
         )
 
-    # train/val event split
     event_ids = df[["dsid", "runNumber", "eventNumber"]].drop_duplicates()
     train_ids = event_ids.sample(frac=1 - VAL_FRAC, random_state=RANDOM_STATE)
     val_ids = event_ids.drop(train_ids.index)
 
-    # Filter df down to each split's events
     train_df = df.merge(train_ids, on=["dsid", "runNumber", "eventNumber"])
     val_df = df.merge(val_ids, on=["dsid", "runNumber", "eventNumber"])
 
-    # Subsample the train split only, so it can't shrink val below VAL_FRAC
     if SAMPLE_SIZE is not None and SAMPLE_SIZE < len(train_df):
         train_df = train_df.sample(SAMPLE_SIZE, random_state=RANDOM_STATE)
 
@@ -263,15 +227,12 @@ def _run_training(
         len(train_df), len(val_df), weight_background,
     )
 
-    # Split features/labels/weights out of each split
     X_train, y_train, w_train = train_df[FEATURES], train_df[LABEL], train_df["weight"]
     X_val, y_val, w_val = val_df[FEATURES], val_df[LABEL], val_df["eval_weight"]
 
-    # Build XGBoost's DMatrices
     dtrain = xgb.DMatrix(X_train, label=y_train, weight=w_train)
     dval = xgb.DMatrix(X_val, label=y_val, weight=w_val)
 
-    # Balance signal and background via scale_pos_weight
     sum_w = w_train.groupby(y_train).sum()
     scale_pos_weight = sum_w.loc[0] / sum_w.loc[1]
     counts = y_train.value_counts()
@@ -283,7 +244,6 @@ def _run_training(
 
     evals_result: dict = {}
 
-    # Train with early stopping on val
     model = xgb.train(
         params,
         dtrain,
@@ -302,7 +262,6 @@ def _run_training(
         ],
     )
 
-    # Save the model
     output_model.parent.mkdir(parents=True, exist_ok=True)
     model.save_model(str(output_model))
     logger.info("Model saved to %s", output_model)

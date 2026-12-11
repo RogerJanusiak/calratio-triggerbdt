@@ -1,23 +1,11 @@
-import logging
 from pathlib import Path
 from typing import Optional
 
 import typer
 
-from core.config import DEFAULT_CONFIG_FILE, DEFAULT_OUTPUT_DIR, DEFAULT_VETO_MODEL_PATH
+from core.config import DEFAULT_CONFIG_FILE, DEFAULT_OUTPUT_DIR, DEFAULT_VETO_MODEL_PATH, set_logging
 
 app = typer.Typer()
-
-
-def set_logging(verbosity: int) -> None:
-    level = (
-        logging.WARNING
-        if verbosity == 0
-        else logging.INFO if verbosity == 1 else logging.DEBUG
-    )
-    logging.basicConfig(level=level, force=True)
-    for h in logging.getLogger().handlers:
-        h.setLevel(level)
 
 
 @app.command()
@@ -48,7 +36,7 @@ def train(
         help="If set, also save the diagnostic plots here as standalone PNGs",
     ),
     report_path: Path = typer.Option(
-        Path("train_report.html"),
+        Path("pages/train_report.html"),
         "--report-path",
         "-r",
         help="Where to write the training report (self-contained HTML with "

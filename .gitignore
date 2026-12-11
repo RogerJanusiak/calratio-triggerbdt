@@ -12,3 +12,9 @@ test-output/
 results_report*
 .mcp.json
 results_checkpoints/
+.ipynb_checkpoints/
+run_results.log
+run_results.pid
+results_checkpoints_by_id/
+results_checkpoints_all_by_id/
+training_data/
