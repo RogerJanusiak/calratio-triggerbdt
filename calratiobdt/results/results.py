@@ -81,7 +81,7 @@ def results(
             raise typer.BadParameter(
                 f"Track-pileup model not found: {veto_emulation.track_model_path}\n"
                 "It is expected alongside this checkout, at "
-                "../calratiotrackbdt/models/track_pileup_xgb.json",
+                "../calratio-trackbdt/models/track_pileup_xgb.json",
                 param_hint="track model",
             )
 

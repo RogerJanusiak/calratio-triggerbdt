@@ -10,7 +10,7 @@ import yaml
 
 DEFAULT_MODEL_PATH = (
     Path(__file__).resolve().parents[3]
-    / "calratiotrackbdt/models/track_pileup_xgb.json"
+    / "calratio-trackbdt/models/track_pileup_xgb.json"
 )
 DEFAULT_OUTPUT_DIR = Path("training_data")
 DEFAULT_CONFIG_FILE = Path(__file__).resolve().parent / "samples.yaml"

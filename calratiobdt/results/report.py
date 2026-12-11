@@ -2,6 +2,7 @@ import html
 from pathlib import Path
 
 from matplotlib.figure import Figure
+from matplotlib.ticker import PercentFormatter
 
 from calratiobdt.core.report import SAMPLE_PICKER_SCRIPT, figure_to_data_uri, write_report
 from calratiobdt.results.utils import colors
@@ -44,7 +45,10 @@ def build_roc_figure(signal, background, current_signal, current_background, pre
         label="Current trigger (GEV+CalRatio+track veto)",
     )
 
-    ax.set_xlim(left=0)
+    trigger_upper = current_trigger_background_acceptance[0] + current_trigger_background_acceptance_error[0]
+    ax.set_xlim(0, max(0.001, 1.1 * trigger_upper))
+    ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
+    ax.yaxis.set_major_formatter(PercentFormatter(xmax=1))
     ax.set_xlabel("Background acceptance after preselection" if preselection else "Background acceptance")
     ax.set_ylabel("Fiducial signal event efficiency")
     ax.set_title("Veto BDT ROC (held-out data)")
