@@ -58,3 +58,37 @@ def test_bounded_and_uncapped_reads_span_batches(tmp_path, all_events, expected)
     assert 5000 not in events
     assert events[-1] == expected
     assert max(map(len, batches)) <= 5000
+
+
+def test_combined_background_delivery_normalizes_before_split_and_cap(tmp_path):
+    from unittest.mock import patch
+
+    from core.config import FetchConfig
+    from results.queries import background_preselection_efficiencies
+
+    (tmp_path / "ds_n_events.json").write_text(json.dumps({
+        "dataset": "ds", "n_events": 1, "reserved_events": [[1, 2]]
+    }))
+    # The second file is beyond the scoring cap but contributes to normalization.
+    files = []
+    for i, weights in enumerate([np.ones(10003), np.array([-2., 4.])]):
+        events = np.arange(len(weights)) + i * 10003
+        passed = events != 0
+        if i == 1:
+            passed[-1] = False
+        path = tmp_path / f"{i}.root"
+        with uproot.recreate(path) as handle:
+            tree = handle.mktree("atlas_xaod_tree", {
+                "runNumber": "uint32", "eventNumber": "uint64",
+                "mcEventWeight": "float64", "passedPreselection": "bool",
+            })
+            tree.extend({"runNumber": np.ones_like(events), "eventNumber": events,
+                         "mcEventWeight": weights, "passedPreselection": passed})
+        files.append(path)
+    with patch("results.queries.deliver_all") as deliver:
+        efficiencies = background_preselection_efficiencies(FetchConfig(background=["ds"]), {"ds": files})
+    deliver.assert_not_called()
+    assert efficiencies["ds"] == pytest.approx(10000 / 10005)
+    [(file, entries)] = heldout_files(files, tmp_path, "ds", False)
+    assert file == files[0]
+    assert entries.tolist() == [1, *range(3, 10002)]

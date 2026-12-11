@@ -79,8 +79,23 @@ def get_full_query(config: FetchConfig, is_signal: bool = False):
                 truth_jets=e.truth_jets,
                 llps=e.llps,
             )
-        ).Where(lambda e: e.jets.Count() > 0)
+        )
+        if is_signal:
+            query_preselection = query_preselection.Where(lambda e: e.jets.Count() > 0)
+        else:
+            # Keep the weight of every background event, with empty object arrays on failure.
+            query_preselection = query_preselection.Select(
+                lambda e: TopLevelEvent(
+                    event_info=e.event_info,
+                    jets=e.jets,
+                    tracks=e.tracks.Where(lambda t: e.jets.Count() > 0),
+                    primary_vertices=e.primary_vertices,
+                    truth_jets=e.truth_jets.Where(lambda j: e.jets.Count() > 0),
+                    llps=e.llps,
+                )
+            )
 
+    has_trigger = bool(trigger)
     has_width = config.input_format == "daod"
 
     if is_signal:
@@ -131,6 +146,7 @@ def get_full_query(config: FetchConfig, is_signal: bool = False):
             "runNumber": e.event_info.runNumber(),
             "eventNumber": e.event_info.eventNumber(),
             "mcEventWeight": e.event_info.mcEventWeight(0),
+            "passedPreselection": e.jets.Count() > 0 if has_trigger else True,
             "mu": e.event_info.averageInteractionsPerCrossing(),
 
             "jet_pt": [j.pt() / 1000.0 for j in e.jets],
@@ -180,20 +196,41 @@ def build_samples(config: FetchConfig) -> list[Sample]:
     return samples
 
 
-def background_preselection_efficiencies(config: FetchConfig, datasets: list[str]) -> dict[str, float]:
+def _weighted_efficiency(files, dataset, weight_branch, pass_branch):
+    total = selected = 0.0
+    for file in sorted(set(files), key=str):
+        with uproot.open(file) as handle:
+            tree = handle["atlas_xaod_tree"]
+            if pass_branch not in tree:
+                # Legacy scoring files contain only selected events.
+                return None
+            for batch in tree.iterate([weight_branch, pass_branch], library="np"):
+                weights = batch[weight_branch]
+                total += weights.sum(dtype=np.float64)
+                selected += weights[batch[pass_branch].astype(bool)].sum(dtype=np.float64)
+    if total <= 0:
+        raise ValueError(f"No positive preselection denominator for {dataset}")
+    return selected / total
+
+
+def background_preselection_efficiencies(config: FetchConfig, scoring_files: dict) -> dict[str, float]:
     """Measure the selected fraction of generator weight before the held-out window."""
     trigger = config.active_trigger
     if not trigger:
-        return dict.fromkeys(datasets, 1.0)
+        return dict.fromkeys(scoring_files, 1.0)
 
     efficiencies = {}
     missing = []
     jet_container = config.containers.jets
     for index, dataset in enumerate(config.background):
-        if dataset not in datasets:
+        if dataset not in scoring_files:
             continue
         if dataset in config.results_preselection_efficiencies:
             efficiencies[dataset] = float(config.results_preselection_efficiencies[dataset])
+            continue
+        efficiency = _weighted_efficiency(scoring_files[dataset], dataset, "mcEventWeight", "passedPreselection")
+        if efficiency is not None:
+            efficiencies[dataset] = efficiency
             continue
         query = FuncADLQueryPHYS().Select(lambda e: {
             "weight": e.EventInfo("EventInfo").mcEventWeight(0),
@@ -208,17 +245,7 @@ def background_preselection_efficiencies(config: FetchConfig, datasets: list[str
         print(f"Measuring preselection efficiency for {len(missing)} background dataset(s) with ServiceX")
         delivered = deliver_all([s for _, s in missing], config, fail_if_incomplete=True, progress_bar="none")
         for dataset, sample in missing:
-            total = selected = 0.0
-            for file in delivered[sample.Name]:
-                with uproot.open(file) as handle:
-                    tree = handle["atlas_xaod_tree"]
-                    for batch in tree.iterate(["weight", "passed"], library="np"):
-                        weights = batch["weight"]
-                        total += weights.sum(dtype=np.float64)
-                        selected += weights[batch["passed"].astype(bool)].sum(dtype=np.float64)
-            if total <= 0:
-                raise ValueError(f"No positive preselection denominator for {dataset}")
-            efficiencies[dataset] = selected / total
+            efficiencies[dataset] = _weighted_efficiency(delivered[sample.Name], dataset, "weight", "passed")
 
     for dataset, efficiency in efficiencies.items():
         if not 0 <= efficiency <= 1:

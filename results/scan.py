@@ -221,6 +221,7 @@ def run_scan(
     split_hash = hashlib.sha256()
     status = {}
     coverage = {}
+    background_files = {}
 
     jobs = []
     datasets = {}
@@ -249,6 +250,8 @@ def run_scan(
             continue
         status[dataset] = "Scored"
         datasets[name] = (dataset, is_signal)
+        if not is_signal:
+            background_files[dataset] = delivered_files
         file_counts[name] = len(files)
         completed[name] = 0
         partial[name] = {
@@ -279,8 +282,7 @@ def run_scan(
         manifest["heldout_event_ids_v1"] = split_hash.hexdigest()
         checkpoint.check_manifest(checkpoint_dir, manifest)
 
-    scored_background = [did for did, signal in datasets.values() if not signal]
-    efficiencies = queries.background_preselection_efficiencies(config, scored_background)
+    efficiencies = queries.background_preselection_efficiencies(config, background_files)
     if on_plan is not None:
         on_plan(len(jobs), len(datasets), resumed)
     if on_dataset is not None:
