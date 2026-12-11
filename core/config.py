@@ -85,7 +85,7 @@ class FetchConfig:
     llp_abs_eta_max: float = 1.4
 
     num_files: Optional[int] = 1
-    max_events: Optional[int] = 10000
+    max_events: Optional[int] = 20_000
     num_files_overrides: dict[str, int] = field(default_factory=dict)
 
     file_lists: dict[str, list[str]] = field(default_factory=dict)
