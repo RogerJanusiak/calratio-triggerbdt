@@ -1,5 +1,5 @@
 .venv
-calratiobdt.egg-info
+calratiotriggerbdt.egg-info
 __pycache__
 .vscode
 log.log
@@ -22,3 +22,7 @@ results_checkpoints_full_all/
 results_checkpoints_full_limited/
 results_checkpoints_inclusive_all/
 results_checkpoints_inclusive_limited/
+calratiobdt.egg-info
+test_report*
+test_checkpoints_inclusive_all/
+test_checkpoints_inclusive_limited/

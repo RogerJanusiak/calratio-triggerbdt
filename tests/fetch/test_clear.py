@@ -2,7 +2,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from calratiobdt.fetch.clear import app, discover_output_files
+from calratiotriggerbdt.fetch.clear import app, discover_output_files
 
 runner = CliRunner()
 

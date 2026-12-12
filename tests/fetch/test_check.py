@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import xgboost as xgb
 
-from calratiobdt.fetch.check import (
+from calratiotriggerbdt.fetch.check import (
     build_histogram_figure,
     _background_leading_truth_pt_by_tag,
     derive_histogram_arrays,
@@ -16,9 +16,9 @@ from calratiobdt.fetch.check import (
     summarize_dataset,
     write_check_report,
 )
-from calratiobdt.core.config import DatasetInfo, FetchConfig
-from calratiobdt.fetch.driver import write_chunk, write_fetch_metadata
-from calratiobdt.fetch.processing import transform_to_training
+from calratiotriggerbdt.core.config import DatasetInfo, FetchConfig
+from calratiotriggerbdt.fetch.driver import write_chunk, write_fetch_metadata
+from calratiotriggerbdt.fetch.processing import transform_to_training
 
 TINY_TRACK_MODEL_PATH = Path(__file__).parent / "fixtures" / "tiny_track_model.json"
 

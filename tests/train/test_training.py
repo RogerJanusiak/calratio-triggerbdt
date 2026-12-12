@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
 
-from calratiobdt.core.processing import LABEL
-from calratiobdt.train.training import compute_training_weights
+from calratiotriggerbdt.core.processing import LABEL
+from calratiotriggerbdt.train.training import compute_training_weights
 
 BACKGROUND_XSEC = {
     1: {"cross_section_pb": 0.01, "filter_efficiency": 0.5, "k_factor": 1.0, "sum_of_weights": 10.0},
