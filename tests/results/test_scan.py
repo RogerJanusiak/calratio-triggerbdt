@@ -69,6 +69,7 @@ _SCORE_CUTS = np.array([0.5, 0.8])
 
 def _fake_rows():
     return ak.Array({
+        "passedPreselection": [True, True, True],
         "mcEventWeight": np.array([1.0, 2.0, 3.0]),
         "jet_pt": [[10.0], [40.0], [20.0, 50.0]],
         "truth_jet_pt": [[12.0], [45.0], [22.0, 55.0]],
@@ -112,9 +113,9 @@ def _fake_signal_rows(lxy):
     return ak.with_field(rows, [[x] for x in lxy], "llp_Lxy")
 
 
-def test_process_file_signal_counts_only_events_with_a_fiducial_llp():
+def test_process_file_signal_requires_fiducial_llp_for_a_pass():
     # Event 1's LLP decays at Lxy=500 mm, outside the 2000-3800 mm window,
-    # so it leaves both the efficiency denominator and numerator.
+    # so it only contributes to the full-trigger denominator.
     rows = _fake_signal_rows([3000.0, 500.0, 3000.0])
     rows = ak.with_field(rows, [[45.0], [40.0], [40.0, 50.0]], "jet_pt")
     kept = rows[[True, False, True]]
@@ -129,9 +130,32 @@ def test_process_file_signal_counts_only_events_with_a_fiducial_llp():
             is_signal=True, file="f1", entries=0, all_events=False, score_cuts=_SCORE_CUTS,
         )
 
-    assert result["raw_sum_of_weights"] == pytest.approx(4.0)  # weights 1 + 3
+    assert result["raw_sum_of_weights"] == pytest.approx(6.0)  # weights 1 + 2 + 3
     assert result["trigger_counter"].fired_weight[0] == pytest.approx(3.0)
     assert list(result["veto_counter"].fired_weight) == pytest.approx([3.0, 0.0])
+
+
+@pytest.mark.parametrize("flag_dtype", [bool, np.int64, np.float64])
+def test_fiducial_signal_failing_preselection_is_only_in_full_denominator(flag_dtype):
+    from calratiobdt.results.scan import _combine_datasets
+
+    dataset = "mc.999999.mH1000_mS100_ct1000.deriv"
+    rows = _fake_signal_rows([3000., 500., 3000.])
+    rows = ak.with_field(rows, np.array([0, 1, 1], dtype=flag_dtype), "passedPreselection")
+    selected = rows[[2]]
+    scored = ak.with_field(selected, [[0.6, 0.95]], "bdt_score")
+    base = {"passed": ak.Array([True]), "jet_passed": ak.Array([[False, True]])}
+    with patch("calratiobdt.results.scan.selected_batches", return_value=[rows]), \
+         patch("calratiobdt.results.scan.base_emulation.apply_emulation", return_value=base), \
+         patch("calratiobdt.results.scan.veto_emulation.score", return_value=scored):
+        counts = _process_file("s", dataset, True, "f", None, True, _SCORE_CUTS)
+    assert (counts["inclusive_count"], counts["event_count"]) == (3, 1)
+    assert counts["inclusive_weight_sq"] == 14
+    for full in (True, False):
+        view = _combine_datasets(FetchConfig(signal=[dataset]), _SCORE_CUTS, {"s": (dataset, True)},
+                                 {"s": counts}, full_trigger=full)
+        for key in ("veto_signal", "current_trigger_signal"):
+            assert np.allclose(view[key].efficiency()[0], 0.5 if full else 1.0)
 
 
 def test_process_file_omits_jet_pt_and_jet_weight_for_signal():
@@ -228,7 +252,7 @@ def test_scan_continues_after_missing_training_metadata(tmp_path):
     scan = run_scan(cfg, np.array([0.5]), delivered)
     assert scan["dataset_status"] == {
         first: "Skipped due to missing training metadata",
-        second: "No held-out events",
+        second: "ServiceX returned no usable files",
     }
 
 
@@ -258,7 +282,7 @@ def test_on_plan_fires_before_on_dataset_for_a_fully_resumed_dataset(tmp_path):
     order = []
 
     fake_result = {
-        "is_signal": True, "raw_sum_of_weights": 1.0,
+        "inclusive_count": 1, "inclusive_weight_sq": 1., "is_signal": True, "raw_sum_of_weights": 1.0,
         "trigger_counter": WeightedCounter(), "veto_counter": WeightedCounter(1),
     }
 
@@ -281,7 +305,7 @@ def test_on_plan_reports_how_many_files_were_resumed(tmp_path):
     cfg = _stub_config(1)
     delivered = {"0001_mH1_mS1_ct1": ["f1", "f2"]}
     fake_result = {
-        "is_signal": True, "raw_sum_of_weights": 1.0,
+        "inclusive_count": 1, "inclusive_weight_sq": 1., "is_signal": True, "raw_sum_of_weights": 1.0,
         "trigger_counter": WeightedCounter(), "veto_counter": WeightedCounter(1),
     }
     seen = {}
@@ -305,7 +329,7 @@ def test_on_plan_reports_how_many_files_were_resumed(tmp_path):
     assert seen == {"total_files": 1, "total_datasets": 1, "resumed": 1}
 
 
-def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
+def test_both_background_denominators_from_inclusive_checkpoints(tmp_path):
     from calratiobdt.results import checkpoint
     from calratiobdt.results.scan import JET_PT_BINS
 
@@ -316,7 +340,6 @@ def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
             801166: {"cross_section_pb": 100., "filter_efficiency": 1.},
             801167: {"cross_section_pb": 1., "filter_efficiency": 1.},
         },
-        results_preselection_efficiencies=dict(zip(datasets, [0.001, 0.1])),
     )
     delivered = {}
     for index, dataset in enumerate(datasets, 1):
@@ -324,8 +347,10 @@ def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
         delivered[name] = ["cached.root"]
         counter = WeightedCounter()
         counter.add(np.ones(100), [np.arange(100) < (1 if index == 1 else 10)])
+        inclusive = 100000 if index == 1 else 1000
         checkpoint.write(tmp_path, name, dataset, "cached.root", {
-            "is_signal": False, "raw_sum_of_weights": 100.,
+            "is_signal": False, "raw_sum_of_weights": inclusive,
+            "inclusive_count": inclusive, "inclusive_weight_sq": inclusive, "event_count": 100,
             "trigger_counter": counter, "veto_counter": counter,
             "jet_pt_sum_w": np.zeros(len(JET_PT_BINS) - 1),
             "jet_pt_sum_w_sq": np.zeros(len(JET_PT_BINS) - 1),
@@ -336,7 +361,11 @@ def test_background_acceptance_reweights_existing_checkpoints(tmp_path):
     deliver.assert_not_called()
     for key in ("current_trigger_background", "veto_background"):
         assert scan[key].efficiency()[0][0] == pytest.approx(11 / 200)
-        assert scan[key].fired_weight[0] / scan["inclusive_background_yield"] == pytest.approx(11 / 101000)
+        assert scan["full_trigger"][key].efficiency()[0][0] == pytest.approx(11 / 101000)
+    for counter in scan["background_without_jz1"]:
+        assert counter.efficiency()[0][0] == pytest.approx(0.1)
+    for counter in scan["full_trigger"]["background_without_jz1"]:
+        assert counter.efficiency()[0][0] == pytest.approx(0.01)
 
 
 def test_roc_selector_pairs_each_dataset_with_the_opposite_aggregate(tmp_path):
@@ -355,19 +384,30 @@ def test_roc_selector_pairs_each_dataset_with_the_opposite_aggregate(tmp_path):
                 per_dataset={sig: (True, base_s, one_signal), bg: (False, base_b, one_background)},
                 preselection_trigger=None, all_events=True,
                 fiducial=dict(lxy_min=0, lxy_max=1, pt_min=0, abs_eta_max=1, matched_jet_delta_r=0.4))
+    scan["full_trigger"] = scan.copy()
+    scan["background_without_jz1"] = (one_background, base_b)
+    full_without_jz1 = WeightedCounter(2), WeightedCounter()
+    for counter in full_without_jz1:
+        counter.total_weight = counter.total_weight_sq = 8
+        counter.fired_weight[:] = 1
+    scan["full_trigger"]["background_without_jz1"] = full_without_jz1
     path = tmp_path / "results.html"
     with patch.object(report, "build_roc_figure", wraps=report.build_roc_figure) as plot:
         report.render_report(scan, path)
 
-    assert [call.args[:4] for call in plot.call_args_list] == [
-        (signal, background, current_signal, current_background),
-        (one_signal, background, base_s, current_background),
-        (signal, one_background, current_signal, base_b),
-    ]
+    pairs = [call.args[:4] for call in plot.call_args_list]
+    assert pairs[:2] == [(signal, background, current_signal, current_background)] * 2
+    assert pairs[2] == (signal, full_without_jz1[0], current_signal, full_without_jz1[1])
+    assert pairs[3] == (signal, one_background, current_signal, base_b)
+    assert pairs[4:6] == [(one_signal, background, base_s, current_background)] * 2
+    assert pairs[6:] == [(signal, one_background, current_signal, base_b)] * 2
     document = path.read_text()
-    assert document.count("<option ") == 4
-    assert document.count("data:image/png;base64,") == 3
-    assert 'class="panel active" id="panel-0"' in document
+    assert document.count("<option ") == 5
+    assert document.count("data:image/png;base64,") == 8
+    assert document.count('alt="Full trigger ROC"') == 4
+    assert ">All datasets except JZ1</option>" in document
+    assert '<div data-roc-panel="0">' in document
+    assert document.count(' hidden><p>') == 4
     assert "No held-out events" in document
     assert "Per-dataset results" not in document
 

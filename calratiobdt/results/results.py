@@ -93,7 +93,7 @@ def results(
     if training_dir is not None:
         config.output_dir = training_dir
     if checkpoint_dir is None:
-        checkpoint_dir = Path("results_checkpoints_all_by_id" if all_events else "results_checkpoints_by_id")
+        checkpoint_dir = Path("results_checkpoints_inclusive_all" if all_events else "results_checkpoints_inclusive_limited")
     if all_events:
         config = replace(config, num_files=None, num_files_overrides={})
     else:

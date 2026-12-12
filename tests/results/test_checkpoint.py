@@ -13,6 +13,7 @@ def _result(is_signal=False, raw_sum=3.0):
     result = {
         "is_signal": is_signal,
         "raw_sum_of_weights": raw_sum,
+        "inclusive_count": 3, "inclusive_weight_sq": 6.,
         "trigger_counter": trigger,
         "veto_counter": veto,
     }

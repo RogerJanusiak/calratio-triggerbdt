@@ -47,10 +47,13 @@ def test_add_keeps_float64_totals_even_from_a_float32_weight_array():
         counter.total_weight_sq *= huge_scale**2  # must not overflow/raise
 
 
-def test_efficiency_matches_hand_computed_value():
+def test_weighted_efficiency_and_error_match_original_roc_calculation():
     counter = WeightedCounter(n_thresholds=1)
-    counter.add(np.array([1.0, 1.0, 1.0, 1.0]), [np.array([True, True, False, False])])
+    counter.add(np.array([1.0, 1.0, 2.0, 4.0]), [np.array([True, True, False, False])])
 
-    efficiency, _error = counter.efficiency()
+    efficiency, error = counter.efficiency()
 
-    assert efficiency == [0.5]
+    expected_efficiency = 2 / 8
+    effective_events = 8**2 / (1 + 1 + 4 + 16)
+    np.testing.assert_allclose(efficiency, [expected_efficiency])
+    np.testing.assert_allclose(error, [np.sqrt(expected_efficiency * (1 - expected_efficiency) / effective_events)])

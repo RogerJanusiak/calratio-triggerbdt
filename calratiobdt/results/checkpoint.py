@@ -29,6 +29,7 @@ def manifest_for(
     score_cuts, all_events: bool, veto_model, jet_pt_cut, jet_pt_bins=None, llp_fiducial=None
 ) -> dict:
     manifest = {
+        "inclusive_schema": 2,
         "score_cuts": [float(c) for c in np.asarray(score_cuts)],
         "all_events": bool(all_events),
         "veto_model": str(veto_model),
@@ -80,13 +81,19 @@ def write(checkpoint_dir: Path, dataset_name: str, dataset: str, file, result: O
         veto = result["veto_counter"]
         payload.update({
             "event_count": result.get("event_count", 0),
+            "inclusive_count": result["inclusive_count"],
+            "inclusive_weight_sq": result["inclusive_weight_sq"],
             "is_signal": result["is_signal"],
             "raw_sum_of_weights": result["raw_sum_of_weights"],
             "trigger_total_weight": trigger.total_weight,
             "trigger_total_weight_sq": trigger.total_weight_sq,
+            "trigger_fired_count": trigger.fired_count,
+            "trigger_fired_weight_sq": trigger.fired_weight_sq,
             "trigger_fired_weight": trigger.fired_weight,
             "veto_total_weight": veto.total_weight,
             "veto_total_weight_sq": veto.total_weight_sq,
+            "veto_fired_count": veto.fired_count,
+            "veto_fired_weight_sq": veto.fired_weight_sq,
             "veto_fired_weight": veto.fired_weight,
         })
         if not result["is_signal"]:
@@ -108,18 +115,26 @@ def read(path: Path) -> Optional[dict]:
         if bool(data["empty"]):
             return None
 
+        if "inclusive_count" not in data:
+            raise ManifestMismatch("Selected-only checkpoints cannot supply inclusive totals. Use a new checkpoint directory.")
         trigger = WeightedCounter()
         trigger.total_weight = float(data["trigger_total_weight"])
         trigger.total_weight_sq = float(data["trigger_total_weight_sq"])
+        trigger.fired_count = data["trigger_fired_count"]
+        trigger.fired_weight_sq = data["trigger_fired_weight_sq"]
         trigger.fired_weight = data["trigger_fired_weight"]
 
         veto = WeightedCounter()
         veto.total_weight = float(data["veto_total_weight"])
         veto.total_weight_sq = float(data["veto_total_weight_sq"])
+        veto.fired_count = data["veto_fired_count"]
+        veto.fired_weight_sq = data["veto_fired_weight_sq"]
         veto.fired_weight = data["veto_fired_weight"]
 
         result = {
             "event_count": int(data["event_count"]) if "event_count" in data else 0,
+            "inclusive_count": int(data["inclusive_count"]),
+            "inclusive_weight_sq": float(data["inclusive_weight_sq"]),
             "is_signal": bool(data["is_signal"]),
             "raw_sum_of_weights": float(data["raw_sum_of_weights"]),
             "trigger_counter": trigger,

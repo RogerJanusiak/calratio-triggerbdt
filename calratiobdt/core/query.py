@@ -1,4 +1,8 @@
 import ast
+import logging
+import re
+import sys
+from contextlib import contextmanager
 from typing import Tuple, TypeVar
 
 from func_adl import ObjectStream, func_adl_callable
@@ -17,6 +21,67 @@ def servicex_dataset(dataset: str, config: FetchConfig):
     return sx_dataset.FileList(files[:num_files] if num_files else files)
 
 
+class _DeliveryFailures(logging.Filter):
+    """Collect ServiceX terminal status records before its console handlers render them."""
+
+    failure_pattern = re.compile(r'Transform "([^"]+)" completed with failures: (\d+)/\d+ files failed\.(?:Will not cache\.)?')
+
+    def __init__(self):
+        super().__init__()
+        self.failed = {}
+        self.canceled = set()
+        self.terminal_messages = set()
+
+    def filter(self, record):
+        message = record.getMessage()
+        # The completion callback and asyncio can repeat the same terminal exception.
+        if record.exc_info and str(record.exc_info[1]) in self.terminal_messages:
+            return False
+
+        if record.name != "servicex.query_core":
+            return True
+        failure = self.failure_pattern.fullmatch(message)
+        if failure:
+            self.terminal_messages.add(message)
+            self.failed[failure[1]] = int(failure[2])
+            return False
+        cancellation = re.fullmatch(r'Request "([^"]+)" canceled: \d+/\d+ files completed', message)
+        if cancellation:
+            self.terminal_messages.add(f'Request "{cancellation[1]}" was canceled')
+            self.canceled.add(cancellation[1])
+            return False
+        if message.partition("\n")[0] in self.terminal_messages:
+            return False
+        if self.failed and message.startswith(("A list of failed files is at ", "Transform Request id: ",
+                                               "Will continue to download what is available")):
+            return False
+        return not any(message.startswith(f"More information of '{name}' ") for name in self.failed)
+
+
+@contextmanager
+def _summarize_delivery_failures():
+    failures = _DeliveryFailures()
+    loggers = [logging.getLogger(name) for name in ("servicex.query_core", "asyncio")]
+    for logger in loggers:
+        logger.addFilter(failures)
+    try:
+        yield
+    finally:
+        for logger in loggers:
+            logger.removeFilter(failures)
+        parts = []
+        if failures.failed:
+            files = sum(failures.failed.values())
+            datasets = len(failures.failed)
+            parts.append(f"{files} file{'s' if files != 1 else ''} failed across "
+                         f"{datasets} dataset{'s' if datasets != 1 else ''}")
+        if failures.canceled:
+            datasets = len(failures.canceled)
+            parts.append(f"{datasets} dataset{'s' if datasets != 1 else ''} canceled")
+        if parts:
+            print("ServiceX: " + ", ".join(parts) + ".", file=sys.stderr)
+
+
 def deliver_all(
     samples: list[Sample], config: FetchConfig, *, fail_if_incomplete: bool = False, progress_bar="compact"
 ) -> dict:
@@ -25,7 +90,8 @@ def deliver_all(
         for sample in spec.Sample:
             sample.IgnoreLocalCache = True
 
-    result = deliver(spec, progress_bar=progress_bar, fail_if_incomplete=fail_if_incomplete)
+    with _summarize_delivery_failures():
+        result = deliver(spec, progress_bar=progress_bar, fail_if_incomplete=fail_if_incomplete)
     if not result:
         raise ValueError("No results downloaded from ServiceX!")
     return result

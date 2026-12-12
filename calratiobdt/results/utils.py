@@ -13,22 +13,31 @@ class WeightedCounter:
         self.total_weight = 0.0
         self.total_weight_sq = 0.0
         self.fired_weight = np.zeros(n_thresholds)
+        self.fired_count = np.zeros(n_thresholds, dtype=np.int64)
+        self.fired_weight_sq = np.zeros(n_thresholds)
 
     def add(self, weight, fired):
         weight = np.asarray(weight, dtype=np.float64)
         self.total_weight += weight.sum()
-        self.total_weight_sq += np.sum(weight**2)
-        self.fired_weight += np.array([weight[f].sum() for f in fired])
+        weight_sq = weight**2
+        self.total_weight_sq += weight_sq.sum()
+        for i, mask in enumerate(fired):
+            self.fired_count[i] += np.count_nonzero(mask)
+            self.fired_weight[i] += weight[mask].sum()
+            self.fired_weight_sq[i] += weight_sq[mask].sum()
 
     def __iadd__(self, other: "WeightedCounter") -> "WeightedCounter":
         self.total_weight += other.total_weight
         self.total_weight_sq += other.total_weight_sq
         self.fired_weight += other.fired_weight
+        self.fired_weight_sq += other.fired_weight_sq
+        self.fired_count += other.fired_count
         return self
 
     def scale(self, factor):
         self.total_weight *= factor
         self.fired_weight *= factor
+        self.fired_weight_sq *= factor**2
         self.total_weight_sq *= factor**2
 
     def efficiency(self):

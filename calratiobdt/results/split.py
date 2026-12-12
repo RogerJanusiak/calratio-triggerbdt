@@ -39,14 +39,14 @@ def training_ids(directory: Path, dataset: str) -> set[tuple[int, int]]:
     return reserved
 
 
-def heldout_files(files, directory, dataset, all_events):
+def heldout_files(files, directory, dataset, all_events, *, include_unselected=False):
     reserved = training_ids(directory, dataset)
     remaining = None if all_events else 10_000
     for file in sorted(set(files), key=str):
         with uproot.open(file) as source:
             tree = source["atlas_xaod_tree"]
             columns = ["runNumber", "eventNumber"]
-            if "passedPreselection" in tree:
+            if not include_unselected and "passedPreselection" in tree:
                 columns.append("passedPreselection")
             ids = tree.arrays(columns, library="np")
         if "passedPreselection" in columns:

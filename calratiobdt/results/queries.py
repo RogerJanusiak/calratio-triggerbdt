@@ -80,10 +80,7 @@ def get_full_query(config: FetchConfig, is_signal: bool = False):
                 llps=e.llps,
             )
         )
-        if is_signal:
-            query_preselection = query_preselection.Where(lambda e: e.jets.Count() > 0)
-        else:
-            # Keep the weight of every background event, with empty object arrays on failure.
+        if not is_signal:
             query_preselection = query_preselection.Select(
                 lambda e: TopLevelEvent(
                     event_info=e.event_info,
@@ -104,6 +101,7 @@ def get_full_query(config: FetchConfig, is_signal: bool = False):
                 "runNumber": e.event_info.runNumber(),
                 "eventNumber": e.event_info.eventNumber(),
                 "mcEventWeight": e.event_info.mcEventWeight(0),
+                "passedPreselection": e.jets.Count() > 0 if has_trigger else True,
                 "mu": e.event_info.averageInteractionsPerCrossing(),
 
                 "jet_pt": [j.pt() / 1000.0 for j in e.jets],

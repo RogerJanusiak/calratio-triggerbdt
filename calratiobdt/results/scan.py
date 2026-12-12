@@ -1,3 +1,4 @@
+import copy
 import hashlib
 import logging
 import os
@@ -39,6 +40,8 @@ def _merge_into(accumulator: dict, result: Optional[dict]) -> None:
     if result is None:
         return
     accumulator["event_count"] += result.get("event_count", 0)
+    accumulator["inclusive_count"] += result["inclusive_count"]
+    accumulator["inclusive_weight_sq"] += result["inclusive_weight_sq"]
     accumulator["raw_sum_of_weights"] += result["raw_sum_of_weights"]
     accumulator["trigger_counter"] += result["trigger_counter"]
     accumulator["veto_counter"] += result["veto_counter"]
@@ -138,6 +141,8 @@ def _score_file(
 
     trigger_counter = WeightedCounter()
     veto_counter = WeightedCounter(len(score_cuts))
+    inclusive_count = 0
+    inclusive_weight_sq = 0.0
     event_count = 0
     raw_sum_of_weights = 0.0
     jet_pt_sum_w = np.zeros(len(JET_PT_BINS) - 1)
@@ -145,18 +150,26 @@ def _score_file(
     any_rows = False
 
     for rows in selected_batches(file, entries):
+        any_rows = True
+        weights = ak.to_numpy(rows["mcEventWeight"]).astype(np.float64)
+        inclusive_count += len(rows)
+        raw_sum_of_weights += weights.sum()
+        inclusive_weight_sq += np.dot(weights, weights)
         if is_signal:
             has_fiducial_llp = ak.to_numpy(ak.any(llp_fiducial_mask(rows, config), axis=1))
             rows = rows[has_fiducial_llp]
-            if len(rows) == 0:
-                continue
-        any_rows = True
+        if "passedPreselection" in rows.fields:
+            # ServiceX may serialize boolean decisions as numeric 0/1 values.
+            rows = rows[rows.passedPreselection == 1]
+        elif config.active_trigger:
+            raise ValueError("Inclusive results require passedPreselection. Refresh the ServiceX scoring inputs.")
+        if not len(rows):
+            continue
         event_count += len(rows)
         rows = ak.with_field(rows, info.dsid, "dsid")
         rows = ak.with_field(rows, info.tag, "tag")
 
         raw_weight = ak.to_numpy(rows["mcEventWeight"]).astype(np.float64)
-        raw_sum_of_weights += float(raw_weight.sum())
 
         base = base_emulation.apply_emulation(rows)
         scored = veto_emulation.score(rows)
@@ -188,6 +201,8 @@ def _score_file(
         return None
 
     result = {
+        "inclusive_count": inclusive_count,
+        "inclusive_weight_sq": inclusive_weight_sq,
         "event_count": event_count,
         "is_signal": is_signal,
         "raw_sum_of_weights": raw_sum_of_weights,
@@ -222,7 +237,6 @@ def run_scan(
     split_hash = hashlib.sha256()
     status = {}
     coverage = {}
-    background_files = {}
 
     jobs = []
     datasets = {}
@@ -240,27 +254,32 @@ def run_scan(
         expected_files = config.file_lists.get(dataset)
         requested = (len(expected_files[:config.num_files_for(dataset)])
                      if expected_files is not None else config.num_files_for(dataset))
-        delivered_files = list(delivered[name]) if name in delivered else []
+        delivery = delivered.get(name)
+        delivered_files = list(delivery) if delivery is not None and (
+            not hasattr(delivery, "valid") or delivery.valid()
+        ) else []
         coverage[dataset] = (len(delivered_files), requested)
-        if name not in delivered:
-            status[dataset] = "No delivery"
+        if not delivered_files:
+            status[dataset] = "ServiceX returned no usable files" if delivery is not None else "No delivery"
+            logging.getLogger(__name__).warning("Skipping %s. %s.", name, status[dataset])
             continue
         try:
-            files = list(heldout_files(delivered_files, config.output_dir, dataset, all_events))
+            files = list(heldout_files(delivered_files, config.output_dir, dataset, all_events, include_unselected=True))
         except MissingTrainingMetadata as exc:
             logging.getLogger(__name__).warning("Skipping %s. %s", name, exc)
             status[dataset] = "Skipped due to missing training metadata"
             continue
         if not files:
             status[dataset] = "No held-out events"
+            logging.getLogger(__name__).warning("Skipping %s. No held-out events.", name)
             continue
         status[dataset] = "Scored"
         datasets[name] = (dataset, is_signal)
-        if not is_signal:
-            background_files[dataset] = delivered_files
         file_counts[name] = len(files)
         completed[name] = 0
         partial[name] = {
+            "inclusive_count": 0,
+            "inclusive_weight_sq": 0.0,
             "event_count": 0,
             "raw_sum_of_weights": 0.0,
             "trigger_counter": WeightedCounter(),
@@ -288,7 +307,6 @@ def run_scan(
         manifest["heldout_event_ids_v1"] = split_hash.hexdigest()
         checkpoint.check_manifest(checkpoint_dir, manifest)
 
-    efficiencies = queries.background_preselection_efficiencies(config, background_files)
     if on_plan is not None:
         on_plan(len(jobs), len(datasets), resumed)
     if on_dataset is not None:
@@ -314,46 +332,61 @@ def run_scan(
         if on_dataset is not None and completed[name] == file_counts[name]:
             on_dataset(name)
 
-    scan = _combine_datasets(config, score_cuts, datasets, partial, efficiencies)
+    scan = _combine_datasets(config, score_cuts, datasets, partial, full_trigger=False)
+    scan["full_trigger"] = _combine_datasets(config, score_cuts, datasets, partial, full_trigger=True)
+    backgrounds = [dataset for dataset, signal in datasets.values() if not signal]
+    remaining = [dataset for dataset in backgrounds if parse_dataset(dataset, False).tag != "JZ1"]
+    if len(remaining) < len(backgrounds):
+        for view in (scan, scan["full_trigger"]):
+            background = WeightedCounter(len(score_cuts))
+            current = WeightedCounter()
+            for dataset in remaining:
+                _, base, veto = view["per_dataset"][dataset]
+                background += veto
+                current += base
+            view["background_without_jz1"] = (background, current)
     scan["all_events"] = all_events
     scan["file_coverage"] = coverage
     scan["dataset_status"] = status
     return scan
 
 
-def _combine_datasets(config, score_cuts, datasets, partial, efficiencies):
+def _combine_datasets(config, score_cuts, datasets, partial, *, full_trigger):
     current_trigger_signal = WeightedCounter()
     current_trigger_background = WeightedCounter()
     veto_signal = WeightedCounter(len(score_cuts))
     veto_background = WeightedCounter(len(score_cuts))
     background_jet_pt: dict[str, list] = {}
 
+    per_dataset = {}
     inclusive_background_yield = 0.0
 
     for name, (dataset, is_signal) in datasets.items():
         totals = partial[name]
         info = parse_dataset(dataset, is_signal)
-        scale = _dataset_weight_scale(
-            is_signal, info.dsid, totals["raw_sum_of_weights"],
-            config.background_xsec, config.luminosity_fb,
-        )
+        current = copy.deepcopy(totals["trigger_counter"])
+        veto = copy.deepcopy(totals["veto_counter"])
+        if full_trigger:
+            for counter in (current, veto):
+                counter.total_weight = totals["raw_sum_of_weights"]
+                counter.total_weight_sq = totals["inclusive_weight_sq"]
+        # Equal signal-dataset weights for each view. Background uses the same
+        # inclusive cross-section normalization for both numerators and denominators.
+        normalization = veto.total_weight if is_signal else totals["raw_sum_of_weights"]
+        scale = _dataset_weight_scale(is_signal, info.dsid, normalization,
+                                      config.background_xsec, config.luminosity_fb)
         if not is_signal:
-            selected_weight = totals["raw_sum_of_weights"]
-            if selected_weight <= 0:
-                raise ValueError(f"No positive scored background weight for {dataset}")
-            inclusive_background_yield += scale * selected_weight
-            if efficiencies[dataset] == 0:
-                raise ValueError(f"Zero preselection efficiency for {dataset} with selected events")
-            scale *= efficiencies[dataset]
-        for counter in (totals["trigger_counter"], totals["veto_counter"]):
+            inclusive_background_yield += scale * normalization
+        for counter in (current, veto):
             counter.scale(scale)
+        per_dataset[dataset] = (is_signal, current, veto)
 
         if is_signal:
-            current_trigger_signal += totals["trigger_counter"]
-            veto_signal += totals["veto_counter"]
+            current_trigger_signal += current
+            veto_signal += veto
         else:
-            current_trigger_background += totals["trigger_counter"]
-            veto_background += totals["veto_counter"]
+            current_trigger_background += current
+            veto_background += veto
             sum_w, sum_w_sq = background_jet_pt.setdefault(
                 info.tag, [np.zeros(len(JET_PT_BINS) - 1), np.zeros(len(JET_PT_BINS) - 1)])
             sum_w += totals["jet_pt_sum_w"] * scale
@@ -375,9 +408,8 @@ def _combine_datasets(config, score_cuts, datasets, partial, efficiencies):
         "signal_datasets": config.signal,
         "score_cuts": np.asarray(score_cuts),
         "display_cut_index": int(np.argmin(np.abs(np.asarray(score_cuts) - 0.75))),
-        "per_dataset": {dataset: (signal, partial[name]["trigger_counter"], partial[name]["veto_counter"])
-                        for name, (dataset, signal) in datasets.items()},
+        "per_dataset": per_dataset,
         "fiducial": _llp_fiducial_params(config),
         "preselection_trigger": config.active_trigger,
-        "preselection_efficiencies": efficiencies,
+        "inclusive_counts": {dataset: partial[name]["inclusive_count"] for name, (dataset, _) in datasets.items()},
     }
