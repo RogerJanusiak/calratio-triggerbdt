@@ -1,6 +1,6 @@
 import pytest
 
-from calratiobdt.core.config import FetchConfig
+from calratiotriggerbdt.core.config import FetchConfig
 
 
 def test_default_is_aod():
@@ -31,8 +31,8 @@ def test_trigger_only_applies_to_aod():
 
 
 def test_queries_build_for_both_formats():
-    from calratiobdt.fetch.query import build_query
-    from calratiobdt.results.queries import get_full_query
+    from calratiotriggerbdt.fetch.query import build_query
+    from calratiotriggerbdt.test.queries import get_full_query
 
     for fmt in ("daod", "aod"):
         for sig in (True, False):
@@ -44,8 +44,8 @@ def test_queries_build_for_both_formats():
 def test_missing_width_becomes_nan():
     import awkward as ak
     import numpy as np
-    from calratiobdt.core.config import MISSING_JET_WIDTH
-    from calratiobdt.core.processing import build_jets
+    from calratiotriggerbdt.core.config import MISSING_JET_WIDTH
+    from calratiotriggerbdt.core.processing import build_jets
 
     chunk = ak.Array({"jet_pt": [[40.0]], "jet_eta": [[0.1]], "jet_phi": [[0.2]],
                       "jet_timing": [[1.0]], "jet_width": [[MISSING_JET_WIDTH]], "jet_emf": [[0.1]]})

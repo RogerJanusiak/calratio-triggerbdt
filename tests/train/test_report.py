@@ -4,7 +4,7 @@ import numpy as np
 import xgboost as xgb
 from matplotlib.figure import Figure
 
-from calratiobdt.train.report import (
+from calratiotriggerbdt.train.report import (
     build_auc_curve_figure,
     build_feature_importance_figure,
     build_roc_figure,

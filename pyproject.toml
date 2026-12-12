@@ -3,7 +3,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "calratiobdt"
+name = "calratiotriggerbdt"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
@@ -28,10 +28,10 @@ dependencies = [
 dev = ["pytest", "scipy"]
 
 [project.scripts]
-rjbdt = "calratiobdt.cli:app"
+rjbdt = "calratiotriggerbdt.cli:app"
 
 [tool.setuptools.packages.find]
-include = ["calratiobdt", "calratiobdt.*"]
+include = ["calratiotriggerbdt", "calratiotriggerbdt.*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -40,4 +40,4 @@ markers = [
 ]
 
 [tool.setuptools.package-data]
-"calratiobdt.core" = ["samples.yaml", "aod_files.json.gz"]
+"calratiotriggerbdt.core" = ["samples.yaml", "aod_files.json.gz"]

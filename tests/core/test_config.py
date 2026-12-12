@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from calratiobdt.core.config import (
+from calratiotriggerbdt.core.config import (
     FetchConfig,
     build_fetch_plan,
     jz_index,
@@ -282,7 +282,7 @@ def test_load_config_reads_file_lists_file_relative_to_config(tmp_path):
 
 
 def test_bundled_aod_config_covers_every_dataset():
-    from calratiobdt.core.config import DEFAULT_CONFIG_FILE, load_config
+    from calratiotriggerbdt.core.config import DEFAULT_CONFIG_FILE, load_config
 
     config = load_config(DEFAULT_CONFIG_FILE)
     active = {did for did, _ in config.datasets()}

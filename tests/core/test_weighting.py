@@ -3,7 +3,7 @@ import json
 import awkward as ak
 import pytest
 
-from calratiobdt.core.weighting import cross_section_weight, sum_of_weights_from_fetch_output, with_sum_of_weights
+from calratiotriggerbdt.core.weighting import cross_section_weight, sum_of_weights_from_fetch_output, with_sum_of_weights
 
 
 def test_cross_section_weight_applies_per_dsid_normalization():
