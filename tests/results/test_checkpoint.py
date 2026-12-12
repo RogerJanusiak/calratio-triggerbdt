@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from results import checkpoint
-from results.utils import WeightedCounter
+from calratiobdt.results import checkpoint
+from calratiobdt.results.utils import WeightedCounter
 
 
 def _result(is_signal=False, raw_sum=3.0):
@@ -13,6 +13,7 @@ def _result(is_signal=False, raw_sum=3.0):
     result = {
         "is_signal": is_signal,
         "raw_sum_of_weights": raw_sum,
+        "inclusive_count": 3, "inclusive_weight_sq": 6.,
         "trigger_counter": trigger,
         "veto_counter": veto,
     }
@@ -113,7 +114,7 @@ def test_resuming_with_different_settings_is_refused(tmp_path, change):
 
 
 def test_jet_pt_bins_span_beyond_any_plausible_jet():
-    from results.scan import JET_PT_BINS
+    from calratiobdt.results.scan import JET_PT_BINS
 
     assert JET_PT_BINS[0] < 30.0        # below the query's jet pt cut
     assert JET_PT_BINS[-1] >= 10_000.0  # above any LHC jet
@@ -125,8 +126,8 @@ def test_jet_pt_bins_span_beyond_any_plausible_jet():
 def test_plot_crops_empty_bins_so_axes_hug_the_data():
     import matplotlib
     matplotlib.use("Agg")
-    from core.report import build_prebinned_background_pt_figure
-    from results.scan import JET_PT_BINS
+    from calratiobdt.core.report import build_prebinned_background_pt_figure
+    from calratiobdt.results.scan import JET_PT_BINS
 
     # populate only 100-500 GeV, leaving the fixed range empty either side
     counts = np.zeros(len(JET_PT_BINS) - 1)
@@ -145,7 +146,7 @@ def test_quiet_jz_slices_are_not_clipped_off_the_log_axis():
     not autoscaled off the bottom of the plot."""
     import matplotlib
     matplotlib.use("Agg")
-    from core.report import build_prebinned_background_pt_figure
+    from calratiobdt.core.report import build_prebinned_background_pt_figure
 
     bins = np.logspace(np.log10(20), np.log10(5000), 101)
     centers = 0.5 * (bins[:-1] + bins[1:])

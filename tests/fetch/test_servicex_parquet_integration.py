@@ -26,14 +26,14 @@ import uproot
 from scipy.stats import ks_2samp
 from servicex.configuration import Configuration
 
-from fetch.check import build_histogram_figure
-from core.config import FetchConfig, parse_dataset
-from fetch.driver import run_fetch
-from fetch.query import build_sample, deliver_all, load_track_model
+from calratiobdt.fetch.check import build_histogram_figure
+from calratiobdt.core.config import FetchConfig, parse_dataset
+from calratiobdt.fetch.driver import run_fetch
+from calratiobdt.fetch.query import build_sample, deliver_all, load_track_model
 
 pytestmark = pytest.mark.servicex
 
-# 1 file, ~130 events (see core/samples.yaml) - small and fast, and since
+# 1 file, ~130 events (see calratiobdt/core/samples.yaml) - small and fast, and since
 # it's background, unfiltered end to end (see module docstring).
 BACKGROUND_DATASET = (
     "mc23_13p6TeV:mc23_13p6TeV.801165.Py8EG_A14NNPDF23LO_jj_JZ0.deriv.DAOD_LLP1"

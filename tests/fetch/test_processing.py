@@ -5,8 +5,8 @@ import pytest
 import vector
 import xgboost as xgb
 
-from core.config import DatasetInfo, FetchConfig
-from fetch.processing import (
+from calratiobdt.core.config import DatasetInfo, FetchConfig
+from calratiobdt.fetch.processing import (
     chunk_weight_sum,
     compute_calratio_mask,
     compute_signal_label,

@@ -2,7 +2,7 @@ import html as html_module
 
 import pytest
 
-from pages.combine import PAGES, _inject_blurb, combine_reports
+from calratiobdt.pages.combine import PAGES, _inject_blurb, combine_reports
 
 _FAKE_REPORT = """<!DOCTYPE html>
 <html>

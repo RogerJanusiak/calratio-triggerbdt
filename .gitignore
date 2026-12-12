@@ -3,7 +3,7 @@ calratiobdt.egg-info
 __pycache__
 .vscode
 log.log
-veto_bdt_xgb.json
+/veto_bdt_xgb.json
 fetch_report.html
 fetch_check_report.html
 train_report.html
@@ -18,3 +18,7 @@ run_results.pid
 results_checkpoints_by_id/
 results_checkpoints_all_by_id/
 training_data/
+results_checkpoints_full_all/
+results_checkpoints_full_limited/
+results_checkpoints_inclusive_all/
+results_checkpoints_inclusive_limited/

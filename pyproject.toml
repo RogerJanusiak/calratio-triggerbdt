@@ -8,7 +8,7 @@ version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
     "typer",
-    "servicex",
+    "servicex @ git+https://github.com/RogerJanusiak/ServiceX_frontend.git@efb9a33598f84c16c6b8d4c0f9bd47747c156cea",
     "servicex_analysis_utils",
     "func_adl_servicex_xaodr25",
     "uproot",
@@ -28,11 +28,10 @@ dependencies = [
 dev = ["pytest", "scipy"]
 
 [project.scripts]
-rjbdt = "rjbdt:app"
+rjbdt = "calratiobdt.cli:app"
 
-[tool.setuptools]
-packages = ["core", "fetch", "train", "results", "pages"]
-py-modules = ["rjbdt"]
+[tool.setuptools.packages.find]
+include = ["calratiobdt", "calratiobdt.*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -41,4 +40,4 @@ markers = [
 ]
 
 [tool.setuptools.package-data]
-core = ["samples.yaml", "aod_files.json.gz"]
+"calratiobdt.core" = ["samples.yaml", "aod_files.json.gz"]

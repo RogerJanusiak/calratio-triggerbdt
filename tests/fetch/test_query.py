@@ -3,8 +3,8 @@ from pathlib import Path
 import xgboost as xgb
 from servicex import Sample
 
-from core.config import FetchConfig
-from fetch.query import build_sample, load_track_model
+from calratiobdt.core.config import FetchConfig
+from calratiobdt.fetch.query import build_sample, load_track_model
 
 TINY_MODEL_PATH = Path(__file__).parent / "fixtures" / "tiny_model.json"
 

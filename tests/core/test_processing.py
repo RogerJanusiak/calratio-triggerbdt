@@ -6,8 +6,8 @@ import pytest
 import vector
 import xgboost as xgb
 
-from core.config import FetchConfig
-from core.processing import (
+from calratiobdt.core.config import FetchConfig
+from calratiobdt.core.processing import (
     build_jets,
     build_tracks,
     iter_chunks,
@@ -203,7 +203,7 @@ def test_iter_chunks_yields_one_chunk_per_file_with_no_cap(monkeypatch):
     chunk1 = ak.Array([{}, {}])
     chunk2 = ak.Array([{}, {}, {}])
     fake_uproot = FakeUproot({"file1": chunk1, "file2": chunk2})
-    monkeypatch.setattr("core.processing.uproot", fake_uproot)
+    monkeypatch.setattr("calratiobdt.core.processing.uproot", fake_uproot)
 
     config = FetchConfig(max_events=None)
     chunks = list(iter_chunks(["file1", "file2"], config, "dataset"))
@@ -215,7 +215,7 @@ def test_iter_chunks_yields_one_chunk_per_file_with_no_cap(monkeypatch):
 def test_iter_chunks_truncates_final_chunk_at_max_events(monkeypatch):
     chunk = ak.Array([{}] * 5)
     fake_uproot = FakeUproot({"file1": chunk})
-    monkeypatch.setattr("core.processing.uproot", fake_uproot)
+    monkeypatch.setattr("calratiobdt.core.processing.uproot", fake_uproot)
 
     config = FetchConfig(max_events=3)
     chunks = list(iter_chunks(["file1"], config, "dataset"))
@@ -228,7 +228,7 @@ def test_iter_chunks_stops_yielding_once_cap_reached(monkeypatch):
     """Once max_events is hit, iter_chunks stops yielding further chunks."""
     chunk = ak.Array([{}] * 5)
     fake_uproot = FakeUproot({"file1": chunk, "file2": chunk})
-    monkeypatch.setattr("core.processing.uproot", fake_uproot)
+    monkeypatch.setattr("calratiobdt.core.processing.uproot", fake_uproot)
 
     config = FetchConfig(max_events=5)
     chunks = list(iter_chunks(["file1", "file2"], config, "dataset"))

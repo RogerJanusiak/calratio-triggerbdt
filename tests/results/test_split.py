@@ -6,7 +6,7 @@ import pyarrow.parquet as pq
 import pytest
 import uproot
 
-from results.split import heldout_files, selected_batches, training_ids
+from calratiobdt.results.split import heldout_files, selected_batches, training_ids
 
 
 def test_split_excludes_reserved_ids_independently_of_order(tmp_path):
@@ -63,8 +63,8 @@ def test_bounded_and_uncapped_reads_span_batches(tmp_path, all_events, expected)
 def test_combined_background_delivery_normalizes_before_split_and_cap(tmp_path):
     from unittest.mock import patch
 
-    from core.config import FetchConfig
-    from results.queries import background_preselection_efficiencies
+    from calratiobdt.core.config import FetchConfig
+    from calratiobdt.results.queries import background_preselection_efficiencies
 
     (tmp_path / "ds_n_events.json").write_text(json.dumps({
         "dataset": "ds", "n_events": 1, "reserved_events": [[1, 2]]
@@ -85,7 +85,7 @@ def test_combined_background_delivery_normalizes_before_split_and_cap(tmp_path):
             tree.extend({"runNumber": np.ones_like(events), "eventNumber": events,
                          "mcEventWeight": weights, "passedPreselection": passed})
         files.append(path)
-    with patch("results.queries.deliver_all") as deliver:
+    with patch("calratiobdt.results.queries.deliver_all") as deliver:
         efficiencies = background_preselection_efficiencies(FetchConfig(background=["ds"]), {"ds": files})
     deliver.assert_not_called()
     assert efficiencies["ds"] == pytest.approx(10000 / 10005)
